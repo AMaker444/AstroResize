@@ -1,0 +1,20 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Left circular arch 'A' + shared central stem -->
+    <path
+        android:pathData="M27.5,71.5 L27.5,49.75 A13.25,13.25 0 0,1 54,49.75 M54,36.5 L54,71.5 M27.5,58.6 L54,58.6"
+        android:strokeColor="#000000"
+        android:strokeWidth="9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Right circular bowl 'R' merged onto central stem + curved leg -->
+    <path
+        android:pathData="M54,36.5 L66,36.5 A11.05,11.05 0 0,1 66,58.6 L54,58.6 M66,58.6 Q75.8,62.0 80.4,71.5"
+        android:strokeColor="#000000"
+        android:strokeWidth="9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

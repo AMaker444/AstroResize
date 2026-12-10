@@ -1,0 +1,17 @@
+<resources>
+    <style name="Theme.Lockery" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/launch_background</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+    <style name="Theme.Lockery.SettingsPage">
+        <item name="android:windowAnimationStyle">@style/Animation.Yamada.SettingsPage</item>
+    </style>
+    <style name="Animation.Yamada.SettingsPage" parent="android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/settings_page_forward</item>
+        <item name="android:activityOpenExitAnimation">@anim/settings_page_recede</item>
+        <item name="android:activityCloseEnterAnimation">@anim/settings_page_return</item>
+        <item name="android:activityCloseExitAnimation">@anim/settings_page_back</item>
+    </style>
+    <color name="launch_background">#F0F1F2</color>
+</resources>

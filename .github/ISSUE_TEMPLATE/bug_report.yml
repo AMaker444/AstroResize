@@ -1,0 +1,71 @@
+name: Bug Report
+description: Report a crash, visual glitch, or hook issue in AstroResize
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping test AstroResize! Please fill out the details below so we can reproduce and fix the issue quickly.
+
+  - type: input
+    id: device
+    attributes:
+      label: Device Model
+      placeholder: "e.g., Realme 11x / OnePlus 12 / Oppo Find X"
+    validations:
+      required: true
+
+  - type: input
+    id: rom
+    attributes:
+      label: ROM & Android Version
+      placeholder: "e.g., OxygenOS 15.0.0.x / ColorOS 15 (Android 15)"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: AstroResize & LSPosed Version
+      placeholder: "e.g., v1.0.100-oos15-v11-pre1 / LSPosed API 102"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: area
+    attributes:
+      label: Affected Area
+      options:
+        - label: Control Centre Grid / Tile Resize
+        - label: Liquid Glass (Control Centre)
+        - label: System Notifications / Heads-Up / Synced Background
+        - label: Volume Panel / Fluid Cloud
+        - label: System Launcher (Dock / Folders / Icons / Recents)
+        - label: Lock Screen Widgets
+        - label: AstroResize App UI
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Enable ...
+        2. Pull down Control Centre / Open folder ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs Actual Behavior
+      placeholder: Describe what you expected to happen and what actually happened.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Screenshots, Screen Recording & Diagnostics ZIP
+      description: Export a diagnostics ZIP from AstroResize → Settings → Diagnostics → Share bug report and drag & drop it here.

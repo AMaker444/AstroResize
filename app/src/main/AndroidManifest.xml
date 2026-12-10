@@ -1,0 +1,52 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries>
+        <package android:name="com.android.systemui" />
+        <package android:name="com.oplus.systemui.plugins" />
+        <package android:name="com.oplus.wallpapers" />
+        <package android:name="com.android.launcher" />
+        <package android:name="com.oplus.keyguard.style.widgets" />
+        <package android:name="immo.controlcentre" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+    <application
+        android:name="immo.yamada.LockeryApplication"
+        android:icon="@mipmap/ic_customizer"
+        android:label="@string/customizer_name"
+        android:description="@string/customizer_description"
+        android:theme="@style/Theme.Lockery">
+        <provider
+            android:name="immo.customizer.BugReportProvider"
+            android:authorities="${applicationId}.bugreport"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/bug_report_paths" />
+        </provider>
+        <activity android:name="immo.customizer.CustomizerActivity" android:exported="false" android:launchMode="singleTop" />
+        <activity-alias android:name="immo.yamada.MainActivity"
+            android:targetActivity="immo.customizer.CustomizerActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity android:name="immo.customizer.CustomizerDetailActivity" android:exported="false"
+            android:theme="@style/Theme.Lockery.SettingsPage" />
+        <activity android:name="immo.yamada.WidgetActivity" android:exported="false"
+            android:theme="@style/Theme.Lockery.SettingsPage" />
+        <activity
+            android:name="immo.onboarding.OnboardingActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:screenOrientation="locked"
+            android:theme="@style/Theme.Lockery" />
+        <service
+            android:name="immo.onboarding.GuideHapticService"
+            android:exported="false"
+            android:process=":guide_haptics" />
+    </application>
+</manifest>

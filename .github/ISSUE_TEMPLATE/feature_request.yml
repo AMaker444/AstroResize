@@ -1,0 +1,18 @@
+name: Feature Request
+description: Suggest a new customization option or improvement for AstroResize
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Feature Description
+      placeholder: Describe the feature you would like to see in AstroResize.
+    validations:
+      required: true
+
+  - type: input
+    id: rom
+    attributes:
+      label: Target ROM / Component
+      placeholder: "e.g., OxygenOS 15 Control Centre / System Launcher"
