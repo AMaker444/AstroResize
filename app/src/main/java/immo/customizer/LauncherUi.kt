@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,26 +27,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import immo.controlcentre.PanelSettings
 import immo.launcher.LauncherSettings
-import immo.yamada.R
+import astro.resize.R
+import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.SegmentButton
 import io.github.suqi8.coui.kmp.basic.Slider
 import io.github.suqi8.coui.kmp.basic.Text
-import io.github.suqi8.coui.kmp.blur.blur
-import io.github.suqi8.coui.kmp.blur.drawBackdrop
-import io.github.suqi8.coui.kmp.blur.layerBackdrop
-import io.github.suqi8.coui.kmp.blur.rememberLayerBackdrop
 import io.github.suqi8.coui.kmp.squircle.SquircleShape
 import kotlin.math.roundToInt
+
+@Composable
+private fun LauncherGlyph(resId: Int, size: Dp, tint: Color) {
+    Icon(
+        painter = painterResource(resId),
+        contentDescription = null,
+        modifier = Modifier.size(size),
+        tint = tint,
+    )
+}
 
 @Composable
 internal fun LauncherSettingsContent(
@@ -84,9 +89,6 @@ internal fun LauncherSettingsContent(
     }
 
     when (selectedTab) {
-        // -----------------------------------------------------------------
-        // TAB 0: DOCK (Exact OShin screenshot layout!)
-        // -----------------------------------------------------------------
         0 -> {
             SettingsGroup(colors) {
                 SettingsToggle(
@@ -97,40 +99,24 @@ internal fun LauncherSettingsContent(
             }
 
             SettingsGroup(colors, stringResource(R.string.oshin_tab_appearance)) {
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(
-                            PanelSettings.LiquidGlass.STYLE_SOFT_LIGHT,
-                            PanelSettings.LiquidGlass.STYLE_REFRACTION,
-                            PanelSettings.LiquidGlass.STYLE_LIQUID,
-                        ).forEach { styleId ->
-                            GlassThemeChip(
-                                label = glassStyleLabel(styleId),
-                                selected = config.glassStyle() == styleId,
-                                colors = colors,
-                                onClick = { onImmediate(config.withGlassStylePreset(styleId)) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(
-                            PanelSettings.LiquidGlass.STYLE_CLEAR,
-                            PanelSettings.LiquidGlass.STYLE_FROSTED,
-                        ).forEach { styleId ->
-                            GlassThemeChip(
-                                label = glassStyleLabel(styleId),
-                                selected = config.glassStyle() == styleId,
-                                colors = colors,
-                                onClick = { onImmediate(config.withGlassStylePreset(styleId)) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                }
+                val launcherStyles = listOf(
+                    PanelSettings.LiquidGlass.STYLE_COUI_GLASS,
+                    PanelSettings.LiquidGlass.STYLE_EDGE_LIGHTING,
+                    PanelSettings.LiquidGlass.STYLE_LIQUID,
+                    PanelSettings.LiquidGlass.STYLE_SOFT_LIGHT,
+                    PanelSettings.LiquidGlass.STYLE_REFRACTION,
+                    PanelSettings.LiquidGlass.STYLE_CLEAR,
+                    PanelSettings.LiquidGlass.STYLE_FROSTED,
+                )
+                CouiDropdownRow(
+                    colors = colors,
+                    title = stringResource(R.string.glass_style_label),
+                    items = launcherStyles.map { glassStyleLabel(it) },
+                    selectedIndex = launcherStyles.indexOf(config.glassStyle()).coerceAtLeast(0),
+                    onSelectedIndexChange = { idx ->
+                        onImmediate(config.withGlassStylePreset(launcherStyles[idx]).withGlassEnabled(true))
+                    },
+                )
                 SettingsDivider(colors)
                 SettingsToggle(
                     title = stringResource(R.string.liquid_glass_dispersion),
@@ -156,43 +142,115 @@ internal fun LauncherSettingsContent(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(stringResource(R.string.oshin_dock_shape), color = colors.primary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                    Text(stringResource(R.string.oshin_dock_shape_help), color = colors.secondary, fontSize = 12.sp)
+                    Text(stringResource(R.string.dock_corner_mode_title), color = colors.primary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     SegmentButton(
                         items = listOf(
-                            stringResource(R.string.oshin_dock_shape_ios),
-                            stringResource(R.string.oshin_dock_shape_custom),
+                            stringResource(R.string.dock_corner_mode_system),
+                            stringResource(R.string.dock_corner_mode_icon),
+                            stringResource(R.string.dock_corner_mode_custom),
                         ),
-                        selectedIndex = if (config.dockShapeIos()) 0 else 1,
-                        onSelectedIndexChange = { onImmediate(config.withDockShapeIos(it == 0)) },
+                        selectedIndex = config.dockCornerMode().coerceIn(0, 2),
+                        onSelectedIndexChange = { onImmediate(config.withDockCornerMode(it)) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                if (!config.dockShapeIos()) {
+                if (config.dockCornerMode() == LauncherSettings.CORNER_MODE_CUSTOM) {
                     SettingsDivider(colors)
                     SettingsRow(
                         colors = colors,
-                        title = stringResource(R.string.oshin_dock_margin),
-                        value = "${config.dockWidthMarginDp()} dp",
+                        title = stringResource(R.string.launcher_dock_corner),
+                        value = "${config.dockCornerDp().coerceAtLeast(0)} dp",
                     )
                     Slider(
-                        value = config.dockWidthMarginDp().toFloat(),
-                        valueRange = 0f..40f,
-                        onValueChange = { onChange(config.withDockWidthMarginDp(it.roundToInt())) },
+                        value = config.dockCornerDp().coerceIn(0, 64).toFloat(),
+                        valueRange = 0f..64f,
+                        onValueChange = { onChange(config.withDockCornerDp(it.roundToInt())) },
+                        onValueChangeFinished = onCommit,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
+                    )
+                }
+                SettingsDivider(colors)
+                SettingsRow(
+                    colors = colors,
+                    title = stringResource(R.string.dock_height_title),
+                    value = "${config.dockHeightDp()} dp",
+                )
+                Slider(
+                    value = config.dockHeightDp().toFloat(),
+                    valueRange = 56f..116f,
+                    onValueChange = { onChange(config.withDockHeightDp(it.roundToInt())) },
+                    onValueChangeFinished = onCommit,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
+                )
+                SettingsDivider(colors)
+                SettingsRow(
+                    colors = colors,
+                    title = stringResource(R.string.oshin_dock_margin),
+                    value = "${config.dockWidthMarginDp()} dp",
+                )
+                Slider(
+                    value = config.dockWidthMarginDp().toFloat(),
+                    valueRange = 0f..48f,
+                    onValueChange = { onChange(config.withDockWidthMarginDp(it.roundToInt())) },
+                    onValueChangeFinished = onCommit,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
+                )
+                SettingsDivider(colors)
+                SettingsRow(
+                    colors = colors,
+                    title = stringResource(R.string.dock_horizontal_pad_title),
+                    value = "${config.dockHorizontalPaddingDp()} dp",
+                )
+                Slider(
+                    value = config.dockHorizontalPaddingDp().toFloat(),
+                    valueRange = 0f..32f,
+                    onValueChange = { onChange(config.withDockHorizontalPaddingDp(it.roundToInt())) },
+                    onValueChangeFinished = onCommit,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
+                )
+                SettingsDivider(colors)
+                SettingsRow(
+                    colors = colors,
+                    title = stringResource(R.string.dock_vertical_offset_title),
+                    value = "${config.dockVerticalOffsetDp()} dp",
+                )
+                Slider(
+                    value = config.dockVerticalOffsetDp().toFloat(),
+                    valueRange = -28f..28f,
+                    onValueChange = { onChange(config.withDockVerticalOffsetDp(it.roundToInt())) },
+                    onValueChangeFinished = onCommit,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
+                )
+                SettingsDivider(colors)
+                SettingsToggle(
+                    title = stringResource(R.string.dock_separate_glass_title),
+                    summary = stringResource(R.string.dock_separate_glass_help),
+                    checked = config.separateDockFolderGlass(),
+                ) { onImmediate(config.withSeparateDockFolderGlass(it)) }
+                if (config.separateDockFolderGlass()) {
+                    SettingsDivider(colors)
+                    SettingsRow(
+                        colors = colors,
+                        title = stringResource(R.string.dock_glass_blur_title),
+                        value = "${config.dockGlassBlurPercent()}%",
+                    )
+                    Slider(
+                        value = config.dockGlassBlurPercent().toFloat(),
+                        valueRange = 0f..100f,
+                        onValueChange = { onChange(config.withDockGlassBlurPercent(it.roundToInt())) },
                         onValueChangeFinished = onCommit,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
                     )
                     SettingsDivider(colors)
                     SettingsRow(
                         colors = colors,
-                        title = stringResource(R.string.launcher_dock_corner),
-                        value = if (config.dockCornerDp() < 0) stringResource(R.string.grid_system_radius)
-                        else "${config.dockCornerDp()} dp",
+                        title = stringResource(R.string.dock_glass_tint_title),
+                        value = "${config.dockGlassTintPercent()}%",
                     )
                     Slider(
-                        value = config.dockCornerDp().toFloat(),
-                        valueRange = -1f..48f,
-                        onValueChange = { onChange(config.withDockCornerDp(it.roundToInt())) },
+                        value = config.dockGlassTintPercent().toFloat(),
+                        valueRange = 0f..100f,
+                        onValueChange = { onChange(config.withDockGlassTintPercent(it.roundToInt())) },
                         onValueChangeFinished = onCommit,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
                     )
@@ -225,9 +283,6 @@ internal fun LauncherSettingsContent(
             }
         }
 
-        // -----------------------------------------------------------------
-        // TAB 1: ICONS & FOLDERS (Folders Liquid Glass + Glass Icons + Folder tweaks)
-        // -----------------------------------------------------------------
         1 -> {
             SettingsGroup(colors, stringResource(R.string.launcher_folders_group)) {
                 SettingsToggle(
@@ -278,19 +333,89 @@ internal fun LauncherSettingsContent(
                     checked = config.unlimitedFolderName(),
                 ) { onImmediate(config.withUnlimitedFolderName(it)) }
                 SettingsDivider(colors)
+                SettingsToggle(
+                    title = stringResource(R.string.folder_follow_icon_corners_title),
+                    summary = stringResource(R.string.folder_follow_icon_corners_help),
+                    checked = config.folderFollowIconCorners(),
+                ) { onImmediate(config.withFolderFollowIconCorners(it)) }
+                if (!config.folderFollowIconCorners()) {
+                    SettingsDivider(colors)
+                    SettingsRow(
+                        colors = colors,
+                        title = stringResource(R.string.launcher_folder_blur_corner),
+                        value = if (config.folderBlurCornerDp() < 0) stringResource(R.string.launcher_folder_match_dock)
+                        else "${config.folderBlurCornerDp()} dp",
+                    )
+                    Slider(
+                        value = config.folderBlurCornerDp().toFloat(),
+                        valueRange = -1f..64f,
+                        onValueChange = { onChange(config.withFolderBlurCornerDp(it.roundToInt())) },
+                        onValueChangeFinished = onCommit,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
+                    )
+                }
+                SettingsDivider(colors)
                 SettingsRow(
                     colors = colors,
-                    title = stringResource(R.string.launcher_folder_blur_corner),
-                    value = if (config.folderBlurCornerDp() < 0) stringResource(R.string.grid_system_radius)
-                    else "${config.folderBlurCornerDp()} dp",
+                    title = stringResource(R.string.folder_padding_title),
+                    value = "${config.folderPaddingDp()} dp",
                 )
                 Slider(
-                    value = config.folderBlurCornerDp().toFloat(),
-                    valueRange = -1f..48f,
-                    onValueChange = { onChange(config.withFolderBlurCornerDp(it.roundToInt())) },
+                    value = config.folderPaddingDp().toFloat(),
+                    valueRange = -8f..16f,
+                    onValueChange = { onChange(config.withFolderPaddingDp(it.roundToInt())) },
                     onValueChangeFinished = onCommit,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
                 )
+                SettingsDivider(colors)
+                SettingsRow(
+                    colors = colors,
+                    title = stringResource(R.string.folder_vertical_offset_title),
+                    value = "${config.folderVerticalOffsetDp()} dp",
+                )
+                Slider(
+                    value = config.folderVerticalOffsetDp().toFloat(),
+                    valueRange = -16f..16f,
+                    onValueChange = { onChange(config.withFolderVerticalOffsetDp(it.roundToInt())) },
+                    onValueChangeFinished = onCommit,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
+                )
+                if (config.hideFolderIndicator()) {
+                    SettingsDivider(colors)
+                    SettingsToggle(
+                        title = stringResource(R.string.folder_block_indicator_touch_title),
+                        summary = stringResource(R.string.folder_block_indicator_touch_help),
+                        checked = config.blockFolderIndicatorTouch(),
+                    ) { onImmediate(config.withBlockFolderIndicatorTouch(it)) }
+                }
+                if (config.separateDockFolderGlass()) {
+                    SettingsDivider(colors)
+                    SettingsRow(
+                        colors = colors,
+                        title = stringResource(R.string.folder_glass_blur_title),
+                        value = "${config.folderGlassBlurPercent()}%",
+                    )
+                    Slider(
+                        value = config.folderGlassBlurPercent().toFloat(),
+                        valueRange = 0f..100f,
+                        onValueChange = { onChange(config.withFolderGlassBlurPercent(it.roundToInt())) },
+                        onValueChangeFinished = onCommit,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
+                    )
+                    SettingsDivider(colors)
+                    SettingsRow(
+                        colors = colors,
+                        title = stringResource(R.string.folder_glass_tint_title),
+                        value = "${config.folderGlassTintPercent()}%",
+                    )
+                    Slider(
+                        value = config.folderGlassTintPercent().toFloat(),
+                        valueRange = 0f..100f,
+                        onValueChange = { onChange(config.withFolderGlassTintPercent(it.roundToInt())) },
+                        onValueChangeFinished = onCommit,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
+                    )
+                }
             }
 
             SettingsGroup(colors, stringResource(R.string.launcher_desktop_group)) {
@@ -314,9 +439,6 @@ internal fun LauncherSettingsContent(
             }
         }
 
-        // -----------------------------------------------------------------
-        // TAB 2: DESKTOP CARDS & GLASS TUNING
-        // -----------------------------------------------------------------
         2 -> {
             SettingsGroup(colors, stringResource(R.string.oshin_launcher_tab_cards)) {
                 SettingsToggle(
@@ -375,9 +497,6 @@ internal fun LauncherSettingsContent(
             }
         }
 
-        // -----------------------------------------------------------------
-        // TAB 3: LAYOUT & RECENTS
-        // -----------------------------------------------------------------
         3 -> {
             SettingsGroup(colors, stringResource(R.string.launcher_desktop_group)) {
                 SettingsToggle(
@@ -449,107 +568,144 @@ private fun OshinLauncherPreviewCard(
     tab: Int,
     accent: Color,
 ) {
-    val backdrop = rememberLayerBackdrop()
-    val density = LocalDensity.current
     val glass = config.toLiquidGlass()
-    val blurPx = with(density) { (glass.blurPercent() / 100f * 16f).dp.toPx() }
-    val rimAlpha = ((glass.highlightPercent() / 100f) * 0.90f).coerceIn(0.18f, 1f)
-    val rimBrush = Brush.linearGradient(
-        colors = if (glass.dispersion()) {
-            listOf(
-                Color.White.copy(alpha = rimAlpha),
-                Color(0xFF7BE8FF).copy(alpha = rimAlpha * 0.50f),
-                Color(0xFFFFA8E6).copy(alpha = rimAlpha * 0.45f),
-                Color.White.copy(alpha = rimAlpha * 0.78f),
-            )
-        } else {
-            listOf(Color.White.copy(alpha = rimAlpha), Color.White.copy(alpha = rimAlpha * 0.28f), Color.White.copy(alpha = rimAlpha * 0.72f))
-        },
-        start = Offset.Zero,
-        end = Offset(420f, 180f),
-    )
+    val dockGlassCfg = config.toDockLiquidGlass()
+    val folderGlassCfg = config.toFolderLiquidGlass()
+    val isCoui = config.glassStyle() == PanelSettings.LiquidGlass.STYLE_COUI_GLASS
+    val dockHeightPreview = (config.dockHeightDp() * 0.90f).coerceIn(58f, 92f).dp
+    val dockRadius = when (config.dockCornerMode()) {
+        LauncherSettings.CORNER_MODE_CUSTOM -> config.dockCornerDp().coerceIn(0, 40).dp
+        LauncherSettings.CORNER_MODE_ICON -> 22.dp
+        else -> if (isCoui) 26.dp else 32.dp
+    }
+    val dockSidePad = (config.dockWidthMarginDp() * 0.65f).coerceIn(0f, 28f).dp
+    val folderRadius = when {
+        config.folderBlurCornerDp() >= 0 -> config.folderBlurCornerDp().coerceIn(0, 54).dp
+        config.folderFollowIconCorners() -> 22.dp
+        else -> dockRadius
+    }
 
-    val dockRadius = if (config.dockShapeIos()) 28.dp else (if (config.dockCornerDp() >= 0) config.dockCornerDp().coerceIn(8, 30).dp else 24.dp)
-    val dockSidePad = if (config.dockShapeIos()) 14.dp else config.dockWidthMarginDp().coerceIn(0, 32).dp
-    val folderRadius = if (config.folderBlurCornerDp() >= 0) config.folderBlurCornerDp().coerceIn(8, 26).dp else 20.dp
-
-    Box(Modifier.fillMaxWidth().height(196.dp).clip(SquircleShape(26.dp))) {
-        // Exact OShin Launcher coral-pink-mint diagonal wallpaper
-        Box(Modifier.matchParentSize().layerBackdrop(backdrop)) {
-            DiagonalStripeWallpaper(
-                colors = listOf(Color(0xFFE07A8E), Color(0xFFF49EA3), Color(0xFF5CE2A8), Color(0xFFF6A266)),
-            )
-        }
+    Box(Modifier.fillMaxWidth().height(268.dp).clip(SquircleShape(26.dp))) {
+        PreviewRealWallpaper(
+            resId = R.drawable.ios_wallpaper,
+            blurDp = 3.dp,
+            scrimAlpha = 0.28f,
+        )
 
         Column(
-            Modifier.fillMaxSize().padding(14.dp),
+            Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            // Top badge
-            Box(
-                Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.25f))
-                    .padding(horizontal = 9.dp, vertical = 3.dp),
-            ) {
-                Text(stringResource(R.string.oshin_sample_bg), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium)
-            }
-
             when (tab) {
-                // Dock Preview (exact OShin screenshot: floating dots pill + glass pill dock with 4 rounded icons)
                 0 -> {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FastAgslGlassCard(
+                            glass = glass,
+                            enabled = config.glassEnabled() && config.glassDesktopCards(),
+                            shape = SquircleShape(24.dp),
+                            cornerRadiusDp = 24.dp,
+                            fallbackColor = Color(0xBB1E1F22),
+                            modifier = Modifier.size(112.dp),
+                        ) {
+                            Box(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
+                                Text("12", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.TopCenter))
+                                Text("6", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.BottomCenter))
+                                Text("9", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.CenterStart))
+                                Text("3", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.CenterEnd))
+                                Text("01:38", color = Color.White.copy(alpha = 0.92f), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        val folderGlass = config.glassEnabled() && config.glassFolders() && !config.hideFolderBg()
+                        FastAgslGlassCard(
+                            glass = folderGlassCfg,
+                            enabled = folderGlass,
+                            shape = SquircleShape(folderRadius),
+                            cornerRadiusDp = folderRadius,
+                            fallbackColor = if (config.hideFolderBg()) Color.Transparent else Color(0x9926282E),
+                            modifier = Modifier.size(112.dp),
+                        ) {
+                            Column(
+                                Modifier.fillMaxSize().padding(11.dp),
+                                verticalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Box(Modifier.size(41.dp).clip(SquircleShape(12.dp)).background(Color(0x99232428)), contentAlignment = Alignment.Center) {
+                                        LauncherGlyph(R.drawable.ic_cc_wifi, 20.dp, Color.White)
+                                    }
+                                    Box(Modifier.size(41.dp).clip(SquircleShape(12.dp)).background(Color(0x99232428)), contentAlignment = Alignment.Center) {
+                                        LauncherGlyph(R.drawable.ic_cc_cellular, 20.dp, Color.White)
+                                    }
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Box(Modifier.size(41.dp).clip(SquircleShape(12.dp)).background(Color(0x99232428)), contentAlignment = Alignment.Center) {
+                                        LauncherGlyph(R.drawable.ic_cc_play, 18.dp, Color.White)
+                                    }
+                                    Box(Modifier.size(41.dp).clip(SquircleShape(12.dp)).background(Color(0x99232428)), contentAlignment = Alignment.Center) {
+                                        LauncherGlyph(R.drawable.ic_cc_music_note, 19.dp, Color.White)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     Column(
                         Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        // Glass page indicator pill
-                        PreviewGlassSurface(
-                            backdrop = backdrop,
+                        FastAgslGlassCard(
+                            glass = glass,
                             enabled = config.glassEnabled(),
-                            blurPx = blurPx,
                             shape = CircleShape,
-                            fillColor = Color.White.copy(alpha = 0.24f),
-                            rimBrush = rimBrush,
-                            rimEnabled = config.glassEnabled(),
-                            modifier = Modifier.height(22.dp),
+                            cornerRadiusDp = 11.dp,
+                            fallbackColor = Color(0x77202226),
+                            modifier = Modifier.height(20.dp),
                         ) {
                             Row(
                                 Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                repeat(4) { i ->
-                                    Box(Modifier.size(5.dp).clip(CircleShape).background(Color.White.copy(alpha = if (i == 0) 0.95f else 0.55f)))
+                                repeat(5) { i ->
+                                    Box(Modifier.size(4.5.dp).clip(CircleShape).background(Color.White.copy(alpha = if (i == 0) 0.96f else 0.42f)))
                                 }
                             }
                         }
 
-                        // Glass Dock Pill
                         val dockGlass = config.glassEnabled() && config.glassDock()
-                        PreviewGlassSurface(
-                            backdrop = backdrop,
+                        FastAgslGlassCard(
+                            glass = dockGlassCfg,
                             enabled = dockGlass,
-                            blurPx = blurPx,
-                            shape = RoundedCornerShape(dockRadius),
-                            fillColor = if (dockGlass) Color.White.copy(alpha = (0.18f + config.glassTintPercent() / 240f).coerceIn(0.14f, 0.58f))
-                            else Color.White.copy(alpha = (config.dockOpacityPercent() / 100f * 0.36f).coerceIn(0.06f, 0.55f)),
-                            rimBrush = rimBrush,
-                            rimEnabled = dockGlass,
+                            shape = SquircleShape(dockRadius),
+                            cornerRadiusDp = dockRadius,
+                            fallbackColor = Color(0x8824262B).copy(alpha = (config.dockOpacityPercent() / 100f * 0.65f).coerceIn(0.08f, 0.72f)),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = dockSidePad)
-                                .height(68.dp),
+                                .height(dockHeightPreview),
                         ) {
                             Row(
-                                Modifier.fillMaxSize().padding(horizontal = 18.dp),
+                                Modifier.fillMaxSize().padding(horizontal = 13.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                listOf("📷" to Color(0xFFF6F7FA), "⚙" to Color(0xFF8392A6), "📷" to Color(0xFFF6F7FA), "⚙" to Color(0xFF8392A6)).forEach { (sym, bg) ->
+                                listOf(
+                                    R.drawable.ic_dock_phone to Color(0xCC282A2F),
+                                    R.drawable.ic_dock_messages to Color(0xCC282A2F),
+                                    R.drawable.ic_cc_camera to Color(0xCC282A2F),
+                                    R.drawable.ic_dock_gallery to Color(0xCC282A2F),
+                                ).forEach { (iconRes, bg) ->
                                     Box(
-                                        Modifier.size(44.dp).clip(SquircleShape(14.dp)).background(bg),
+                                        Modifier.size(56.dp).clip(SquircleShape(16.dp)).background(bg)
+                                            .then(if (config.glassEnabled() && config.glassIcons()) Modifier.border(1.dp, Color.White.copy(alpha = 0.35f), SquircleShape(16.dp)) else Modifier),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Text(sym, fontSize = 20.sp)
+                                        LauncherGlyph(iconRes, 26.dp, Color.White)
                                     }
                                 }
                             }
@@ -557,85 +713,110 @@ private fun OshinLauncherPreviewCard(
                     }
                 }
 
-                // Icons & Folders Preview (Glass 2x2 Folder + Glass Icons)
                 1 -> {
+                    Spacer(Modifier.height(10.dp))
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         val folderGlass = config.glassEnabled() && config.glassFolders() && !config.hideFolderBg()
-                        PreviewGlassSurface(
-                            backdrop = backdrop,
+                        FastAgslGlassCard(
+                            glass = folderGlassCfg,
                             enabled = folderGlass,
-                            blurPx = blurPx,
-                            shape = RoundedCornerShape(folderRadius),
-                            fillColor = when {
-                                config.hideFolderBg() -> Color.Transparent
-                                folderGlass -> Color.White.copy(alpha = 0.24f)
-                                else -> Color.White.copy(alpha = 0.32f)
-                            },
-                            rimBrush = rimBrush,
-                            rimEnabled = folderGlass,
-                            modifier = Modifier.size(92.dp),
+                            shape = SquircleShape(folderRadius),
+                            cornerRadiusDp = folderRadius,
+                            fallbackColor = if (config.hideFolderBg()) Color.Transparent else Color(0x9926282E),
+                            modifier = Modifier.size(134.dp),
                         ) {
                             Column(
-                                Modifier.fillMaxSize().padding(12.dp),
+                                Modifier.fillMaxSize().padding(13.dp),
                                 verticalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Box(Modifier.size(28.dp).clip(SquircleShape(9.dp)).background(accent))
-                                    Box(Modifier.size(28.dp).clip(SquircleShape(9.dp)).background(Color(0xFF28C864)))
+                                    Box(Modifier.size(48.dp).clip(SquircleShape(14.dp)).background(Color(0xA6232428)), contentAlignment = Alignment.Center) {
+                                        LauncherGlyph(R.drawable.ic_cc_wifi, 22.dp, Color.White)
+                                    }
+                                    Box(Modifier.size(48.dp).clip(SquircleShape(14.dp)).background(Color(0xA6232428)), contentAlignment = Alignment.Center) {
+                                        LauncherGlyph(R.drawable.ic_cc_cellular, 22.dp, Color.White)
+                                    }
                                 }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Box(Modifier.size(28.dp).clip(SquircleShape(9.dp)).background(Color(0xFFFF922E)))
-                                    Box(Modifier.size(28.dp).clip(SquircleShape(9.dp)).background(Color(0xFFA955FF)))
+                                    Box(Modifier.size(48.dp).clip(SquircleShape(14.dp)).background(Color(0xA6232428)), contentAlignment = Alignment.Center) {
+                                        LauncherGlyph(R.drawable.ic_cc_play, 20.dp, Color.White)
+                                    }
+                                    Box(Modifier.size(48.dp).clip(SquircleShape(14.dp)).background(Color(0xA6232428)), contentAlignment = Alignment.Center) {
+                                        LauncherGlyph(R.drawable.ic_cc_music_note, 22.dp, Color.White)
+                                    }
                                 }
                             }
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            listOf("Camera" to Color(0xFF3E4A5C), "Photos" to Color(0xFFEC5C7B)).forEach { (name, col) ->
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Box(
-                                        Modifier.size(46.dp).clip(SquircleShape(14.dp)).background(col)
-                                            .then(if (config.glassEnabled() && config.glassIcons()) Modifier.border(1.5.dp, rimBrush, SquircleShape(14.dp)) else Modifier),
-                                    )
-                                    if (!config.hideIconLabels()) {
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(name, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                listOf(R.drawable.ic_cc_music_note to "Music", R.drawable.ic_dock_messages to "Chat").forEach { (iconRes, name) ->
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Box(
+                                            Modifier.size(54.dp).clip(SquircleShape(16.dp)).background(Color(0xB825272C))
+                                                .then(if (config.glassEnabled() && config.glassIcons()) Modifier.border(1.2.dp, Color.White.copy(alpha = 0.55f), SquircleShape(16.dp)) else Modifier),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            LauncherGlyph(iconRes, 24.dp, Color.White)
+                                        }
+                                        if (!config.hideIconLabels()) {
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(name, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                                        }
+                                    }
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                listOf(R.drawable.ic_cc_airplane to "Telegram", R.drawable.ic_cc_camera to "Camera").forEach { (iconRes, name) ->
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Box(
+                                            Modifier.size(54.dp).clip(SquircleShape(16.dp)).background(Color(0xB825272C))
+                                                .then(if (config.glassEnabled() && config.glassIcons()) Modifier.border(1.2.dp, Color.White.copy(alpha = 0.55f), SquircleShape(16.dp)) else Modifier),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            LauncherGlyph(iconRes, 24.dp, Color.White)
+                                        }
+                                        if (!config.hideIconLabels()) {
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(name, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+                    Spacer(Modifier.height(10.dp))
                 }
 
-                // Desktop Cards & Recents Preview
                 else -> {
+                    Spacer(Modifier.height(24.dp))
                     val cardGlass = config.glassEnabled() && config.glassDesktopCards()
-                    PreviewGlassSurface(
-                        backdrop = backdrop,
+                    FastAgslGlassCard(
+                        glass = glass,
                         enabled = cardGlass,
-                        blurPx = blurPx,
-                        shape = RoundedCornerShape(24.dp),
-                        fillColor = if (cardGlass) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.72f),
-                        rimBrush = rimBrush,
-                        rimEnabled = cardGlass,
-                        modifier = Modifier.fillMaxWidth().height(98.dp).padding(horizontal = 8.dp),
+                        shape = SquircleShape(26.dp),
+                        cornerRadiusDp = 26.dp,
+                        rimOnly = !isCoui && glass.style() != PanelSettings.LiquidGlass.STYLE_EDGE_LIGHTING,
+                        fallbackColor = Color(0xCC24262B),
+                        modifier = Modifier.fillMaxWidth().height(132.dp).padding(horizontal = 6.dp),
                     ) {
                         Row(
-                            Modifier.fillMaxSize().padding(16.dp),
+                            Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column {
-                                Text("24° Sunny", color = if (cardGlass) Color.White else Color(0xFF17181A), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                                Text("Desktop Card · Liquid Glass", color = if (cardGlass) Color.White.copy(alpha = 0.85f) else Color(0xFF555B66), fontSize = 12.sp)
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("24° Clear", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                                Text("COUI 17 Squircle · Contour Glow", color = Color.White.copy(alpha = 0.80f), fontSize = 12.sp)
                             }
-                            Text("☀", fontSize = 32.sp)
+                            LauncherGlyph(R.drawable.ic_cc_sun, 34.dp, Color(0xFFFFD84D))
                         }
                     }
+                    Spacer(Modifier.height(24.dp))
                 }
             }
         }

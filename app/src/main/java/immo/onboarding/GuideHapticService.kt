@@ -13,7 +13,7 @@ import android.os.VibrationEffect
 import android.os.VibratorManager
 import android.provider.Settings
 import android.util.Log
-import immo.yamada.R
+import astro.resize.R
 
 internal object GuideHapticProtocol {
     const val Play = 1

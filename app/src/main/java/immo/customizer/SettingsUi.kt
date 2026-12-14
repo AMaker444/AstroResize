@@ -2,12 +2,17 @@ package immo.customizer
 
 import android.content.Context
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -59,8 +64,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import immo.yamada.R
+import astro.resize.R
 import io.github.suqi8.coui.kmp.basic.BasicComponent
+import io.github.suqi8.coui.kmp.basic.DropdownArrowEndAction
+import io.github.suqi8.coui.kmp.basic.DropdownImpl
+import io.github.suqi8.coui.kmp.basic.ListPopupColumn
+import io.github.suqi8.coui.kmp.basic.PopupPositionProvider
+import io.github.suqi8.coui.kmp.basic.preciseClickAnchor
+import io.github.suqi8.coui.kmp.basic.rememberPreciseClickState
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.CardDefaults
 import io.github.suqi8.coui.kmp.basic.HorizontalDivider
@@ -71,6 +82,10 @@ import io.github.suqi8.coui.kmp.basic.SmallTopAppBar
 import io.github.suqi8.coui.kmp.basic.Switch
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.blur.LayerBackdrop
+import io.github.suqi8.coui.kmp.blur.MaterialBlendMode
+import io.github.suqi8.coui.kmp.blur.MaterialBlurStyle
+import io.github.suqi8.coui.kmp.blur.couiMaterialBlur
+import io.github.suqi8.coui.kmp.blur.TopAppBarGlow
 import io.github.suqi8.coui.kmp.blur.ViewBlurStyle
 import io.github.suqi8.coui.kmp.blur.blur
 import io.github.suqi8.coui.kmp.blur.couiViewBlur
@@ -78,8 +93,14 @@ import io.github.suqi8.coui.kmp.blur.drawBackdrop
 import io.github.suqi8.coui.kmp.blur.layerBackdrop
 import io.github.suqi8.coui.kmp.blur.rememberLayerBackdrop
 import io.github.suqi8.coui.kmp.effect.LocalMaterialBackdrop
+import io.github.suqi8.coui.kmp.effect.LocalPopupMaterialBlur
 import io.github.suqi8.coui.kmp.effect.MaterialBackdropProvider
+import io.github.suqi8.coui.kmp.effect.MaterialBlurBlendMode
+import io.github.suqi8.coui.kmp.effect.MaterialBlurProvider
+import io.github.suqi8.coui.kmp.theme.LocalDismissState
+import io.github.suqi8.coui.kmp.window.WindowListPopup
 import io.github.suqi8.coui.kmp.theme.darkColorScheme
+import io.github.suqi8.coui.kmp.utils.overScrollVertical
 import io.github.suqi8.coui.kmp.theme.lightColorScheme
 
 internal class SettingsColors(
@@ -153,24 +174,26 @@ internal fun SettingsScaffold(
     val titleTop = barHeight ?: (status + 56.dp)
     fun progress() = if (expandedTitle) (scrollOffset() / titleRange).coerceIn(0f, 1f) else 1f
     val materialBackdrop = rememberSettingsBackdrop(backdrop)
+    val popupMaterialBlur = rememberSettingsPopupMaterialBlur(backdrop)
     val showBlur by remember(scrollOffset) { derivedStateOf { scrollOffset() > 0f } }
-    Box(
-        Modifier.fillMaxSize().background(colors.canvas)
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        Box(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-            Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(colors.canvas)) {
-                if (flowingGlow) {
-                    FeatureBackgroundEffect(dark = colors.dark, surface = colors.canvas, accent = colors.accent)
-                }
-                content(
-                    PaddingValues(
-                        start = 16.dp, end = 16.dp,
-                        top = titleTop + (if (expandedTitle) titleHeight else 0.dp) + 6.dp,
-                        bottom = bottom + 18.dp,
-                    ),
-                )
+    CompositionLocalProvider(LocalPopupMaterialBlur provides popupMaterialBlur) {
+        Box(
+            Modifier.fillMaxSize().background(colors.canvas)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Box(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
+                Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(colors.canvas)) {
+                    if (flowingGlow) {
+                        FeatureBackgroundEffect(dark = colors.dark, surface = colors.canvas, accent = colors.accent)
+                    }
+                    content(
+                        PaddingValues(
+                            start = 16.dp, end = 16.dp,
+                            top = titleTop + (if (expandedTitle) titleHeight else 0.dp) + 6.dp,
+                            bottom = bottom + 18.dp,
+                        ),
+                    )
                 if (expandedTitle) Text(
                     title,
                     Modifier.fillMaxWidth().offset(y = titleTop)
@@ -193,17 +216,28 @@ internal fun SettingsScaffold(
                 )
             }
             when (headerEffect) {
-                SettingsHeaderEffect.FROSTED -> if (showBlur) SettingsScrollEdge(colors.canvas, backdrop, status, titleTop)
+                SettingsHeaderEffect.FROSTED -> if (showBlur) {
+                    Box(Modifier.fillMaxWidth().height(titleTop + 26.dp)) {
+                        TopAppBarGlow(
+                            backdrop = backdrop,
+                            scrollOffsetPx = scrollOffset(),
+                            isDark = colors.dark,
+                            baseColor = colors.canvas,
+                            enabled = true,
+                        )
+                    }
+                }
                 SettingsHeaderEffect.BLUR -> if (showBlur) SettingsScrollEdge(null, backdrop, status, titleTop)
                 SettingsHeaderEffect.NONE -> Unit
             }
-            CompositionLocalProvider(LocalMaterialBackdrop provides materialBackdrop) {
-                SettingsToolbar(
-                    title, colors, backLabel, onBack, ::progress,
-                    Modifier.onSizeChanged { barHeight = with(density) { it.height.toDp() } }
-                        .padding(top = extraTop),
-                    toolbarActions,
-                )
+                CompositionLocalProvider(LocalMaterialBackdrop provides materialBackdrop) {
+                    SettingsToolbar(
+                        title, colors, backLabel, onBack, ::progress,
+                        Modifier.onSizeChanged { barHeight = with(density) { it.height.toDp() } }
+                            .padding(top = extraTop),
+                        toolbarActions,
+                    )
+                }
             }
         }
     }
@@ -219,6 +253,95 @@ internal fun rememberSettingsBackdrop(backdrop: LayerBackdrop): MaterialBackdrop
             ViewBlurStyle(spec.blurRadiusPx, spec.layer1, spec.mode1, spec.layer2, spec.mode2),
             shape,
         )
+    }
+}
+
+@Composable
+internal fun rememberSettingsPopupMaterialBlur(backdrop: LayerBackdrop): MaterialBlurProvider = remember(backdrop) {
+    MaterialBlurProvider { spec, shape ->
+        val mode = when (spec.blendMode) {
+            MaterialBlurBlendMode.Overlay -> MaterialBlendMode.Overlay
+            MaterialBlurBlendMode.ColorDodge -> MaterialBlendMode.ColorDodge
+            MaterialBlurBlendMode.GlowOverlay -> MaterialBlendMode.GlowOverlay
+            MaterialBlurBlendMode.GlowColorDodge -> MaterialBlendMode.GlowColorDodge
+        }
+        Modifier.couiMaterialBlur(
+            backdrop = backdrop,
+            style = MaterialBlurStyle(spec.blurRadiusPx, spec.mixColor, spec.blendColor, mode),
+            shape = shape,
+        )
+    }
+}
+
+/**
+ * Official COUI 17 animated Dropdown Row powered by coui-2.1.0 WindowListPopup +
+ * ListPopupColumn + DropdownImpl + DropdownArrowEndAction + PreciseClickState.
+ */
+@Composable
+internal fun CouiDropdownRow(
+    colors: SettingsColors,
+    title: String,
+    items: List<String>,
+    selectedIndex: Int,
+    summary: String? = null,
+    enabled: Boolean = true,
+    onSelectedIndexChange: (Int) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val preciseClick = rememberPreciseClickState()
+    val safeSelected = selectedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
+    val currentValue = items.getOrNull(safeSelected).orEmpty()
+
+    Box(Modifier.fillMaxWidth()) {
+        BasicComponent(
+            title = title,
+            summary = summary,
+            enabled = enabled,
+            insideMargin = preferencePadding,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 54.dp)
+                .preciseClickAnchor(preciseClick),
+            onClick = { if (enabled) expanded = true },
+            endActions = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = currentValue,
+                        color = colors.secondary,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    DropdownArrowEndAction(actionColor = colors.secondary)
+                }
+            },
+        )
+        WindowListPopup(
+            show = expanded,
+            alignment = PopupPositionProvider.Align.End,
+            preciseClickState = preciseClick,
+            onDismissRequest = { expanded = false },
+        ) {
+            val dismissState = LocalDismissState.current
+            ListPopupColumn {
+                items.forEachIndexed { idx, label ->
+                    DropdownImpl(
+                        text = label,
+                        optionSize = items.size,
+                        isSelected = idx == safeSelected,
+                        index = idx,
+                        onSelectedIndexChange = { picked ->
+                            expanded = false
+                            dismissState?.invoke()
+                            onSelectedIndexChange(picked)
+                        },
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -304,7 +427,7 @@ internal fun SettingsPage(
         flowingGlow = flowingGlow, toolbarActions = toolbarActions,
     ) { padding ->
         Column(
-            Modifier.fillMaxSize().verticalScroll(scroll).padding(padding),
+            Modifier.fillMaxSize().overScrollVertical().verticalScroll(scroll).padding(padding),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             content = content,
         )
@@ -399,3 +522,21 @@ internal fun SettingsToggle(
 
 private val preferencePadding = PaddingValues(horizontal = 16.dp, vertical = 13.dp)
 private val modulePadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+
+@Composable
+internal fun Modifier.couiPressScale(
+    interactionSource: InteractionSource,
+    enabled: Boolean = true,
+): Modifier {
+    if (!enabled) return this
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
+        label = "couiPressScale",
+    )
+    return this.graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}

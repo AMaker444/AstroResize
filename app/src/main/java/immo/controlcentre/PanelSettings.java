@@ -25,10 +25,14 @@ public final class PanelSettings {
     private static final String EXTRAS_FORMAT = "e1,";
     static final String BG_BLUR = "cc_background_blur";
     private static final String BG_BLUR_FORMAT = "b1,";
+    static final String NOTIF_STACK = "notif_group_stack";
+    private static final String NOTIF_STACK_FORMAT = "s1,";
     private static final String RADIUS_FORMAT = "radius,";
     private static final String GLASS_FORMAT_V1 = "v1,";
     private static final String GLASS_FORMAT_V2 = "v2,";
-    private static final String GLASS_FORMAT = "v3,";
+    private static final String GLASS_FORMAT_V3 = "v3,";
+    private static final String GLASS_FORMAT_V4 = "v4,";
+    private static final String GLASS_FORMAT = "v5,";
     private static final int MAX_RADIUS = 900;
 
     public record Appearance(List<Integer> radii, int iconPercent) {
@@ -62,7 +66,7 @@ public final class PanelSettings {
             boolean bottomButtons,
             boolean bigMediaArt,
             boolean keepWhiteActive,
-            // V11 OShin Control Center features
+            // Control Centre surface options
             boolean ccTilesEnabled,
             boolean circularTiles,
             boolean autoDarkenLightBg,
@@ -71,46 +75,92 @@ public final class PanelSettings {
             boolean blackIconsAndFont,
             boolean slidersGlass,
             boolean secondaryPanels,
-            // V11 OShin System Notification features
+            // System Notification surface options
             boolean notifCardsGlass,
             boolean notifHighlight,
             int notifGreyMaskRemovalPercent,
             boolean headsUpGlass,
             boolean iosNotifStyle,
-            // V11 Fluid Cloud & Volume Panel
+            // Fluid Cloud & Volume Panel
             boolean fluidCloudGlass,
             boolean volumePanelGlass,
-            boolean volumePanelHighlight
+            boolean volumePanelHighlight,
+            // V13 Rim / Edge Lighting
+            boolean edgeLighting,
+            // V13.2 Fine-Grained Glass & LiquidGlass Calibration
+            boolean lowPerformanceMode,
+            int rimWidthPercent,
+            int saturationPercent,
+            int brightnessOffset,
+            int glassDimmingPercent,
+            int glassWarmth,
+            int glassContrast,
+            int highlightAngleDeg
     ) {
         public static final int STYLE_SOFT_LIGHT = 0;
         public static final int STYLE_REFRACTION = 1;
         public static final int STYLE_LIQUID = 2;
         public static final int STYLE_CLEAR = 3;
         public static final int STYLE_FROSTED = 4;
-        public static final int STYLE_COUNT = 5;
+        public static final int STYLE_EDGE_LIGHTING = 5;
+        public static final int STYLE_WHITE_OVERLAY = STYLE_EDGE_LIGHTING;
+        public static final int STYLE_COUI_GLASS = 6;
+        public static final int STYLE_COUNT = 7;
         public static final int STYLE_SOFT = STYLE_SOFT_LIGHT;
+
+        public boolean isLiquidGlassFamily() {
+            return style == STYLE_LIQUID || style == STYLE_REFRACTION || style == STYLE_CLEAR;
+        }
 
         public static LiquidGlass preset(int style, boolean enabled, boolean bottomButtons,
                                          boolean bigMediaArt, boolean keepWhiteActive) {
             int blur, ref, hi, tint;
             boolean disp;
             switch (style) {
-                case STYLE_REFRACTION -> { blur = 42; ref = 92; hi = 88; tint = 28; disp = true; }
-                case STYLE_LIQUID -> { blur = 34; ref = 96; hi = 92; tint = 22; disp = true; }
-                case STYLE_CLEAR -> { blur = 18; ref = 78; hi = 88; tint = 14; disp = true; }
-                case STYLE_FROSTED -> { blur = 88; ref = 34; hi = 56; tint = 64; disp = false; }
-                default -> { style = STYLE_SOFT_LIGHT; blur = 54; ref = 52; hi = 76; tint = 36; disp = false; }
+                case STYLE_REFRACTION -> { blur = 40; ref = 92; hi = 88; tint = 24; disp = true; }
+                case STYLE_LIQUID -> { blur = 30; ref = 96; hi = 92; tint = 18; disp = true; }
+                case STYLE_CLEAR -> { blur = 14; ref = 80; hi = 88; tint = 12; disp = true; }
+                case STYLE_FROSTED -> { blur = 84; ref = 26; hi = 52; tint = 60; disp = false; }
+                case STYLE_EDGE_LIGHTING -> { blur = 0; ref = 0; hi = 82; tint = 36; disp = false; }
+                case STYLE_COUI_GLASS -> { blur = 0; ref = 0; hi = 88; tint = 44; disp = false; }
+                default -> { style = STYLE_SOFT_LIGHT; blur = 52; ref = 48; hi = 74; tint = 36; disp = false; }
             }
+            boolean couiWhite = (style == STYLE_COUI_GLASS) || keepWhiteActive;
             return new LiquidGlass(
-                    enabled, style, blur, ref, hi, tint, disp, true,
-                    bottomButtons, bigMediaArt, keepWhiteActive,
+                    enabled, style, blur, ref, hi, tint, disp, false,
+                    bottomButtons, bigMediaArt, couiWhite,
                     true, true, true, 30, 68, false, true, false,
                     true, true, 40, true, false,
-                    false, true, true);
+                    false, true, true, true,
+                    false, 100, 105, 0, 100, 0, 0, 0);
         }
 
         public static LiquidGlass preset(int style, boolean enabled, boolean bottomButtons, boolean bigMediaArt) {
             return preset(style, enabled, bottomButtons, bigMediaArt, false);
+        }
+
+        private LiquidGlass copy(
+                boolean enabled, int style, int blurPercent, int refractionPercent,
+                int highlightPercent, int tintOpacityPercent, boolean dispersion,
+                boolean tiltReactive, boolean bottomButtons, boolean bigMediaArt,
+                boolean keepWhiteActive, boolean ccTilesEnabled, boolean circularTiles,
+                boolean autoDarkenLightBg, int darkenStrengthPercent, int activeTintOpacityPercent,
+                boolean blackIconsAndFont, boolean slidersGlass, boolean secondaryPanels,
+                boolean notifCardsGlass, boolean notifHighlight, int notifGreyMaskRemovalPercent,
+                boolean headsUpGlass, boolean iosNotifStyle, boolean fluidCloudGlass,
+                boolean volumePanelGlass, boolean volumePanelHighlight, boolean edgeLighting,
+                boolean lowPerformanceMode, int rimWidthPercent, int saturationPercent,
+                int brightnessOffset, int glassDimmingPercent, int glassWarmth,
+                int glassContrast, int highlightAngleDeg) {
+            return new LiquidGlass(
+                    enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent,
+                    dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive,
+                    ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
+                    activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels,
+                    notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
+                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting,
+                    lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset,
+                    glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
 
         public LiquidGlass withStylePreset(int nextStyle) {
@@ -118,257 +168,150 @@ public final class PanelSettings {
             int blur, ref, hi, tint;
             boolean disp;
             switch (s) {
-                case STYLE_REFRACTION -> { blur = 42; ref = 92; hi = 88; tint = 28; disp = true; }
-                case STYLE_LIQUID -> { blur = 34; ref = 96; hi = 92; tint = 22; disp = true; }
-                case STYLE_CLEAR -> { blur = 18; ref = 78; hi = 88; tint = 14; disp = true; }
-                case STYLE_FROSTED -> { blur = 88; ref = 34; hi = 56; tint = 64; disp = false; }
-                default -> { blur = 54; ref = 52; hi = 76; tint = 36; disp = false; }
+                case STYLE_REFRACTION -> { blur = 40; ref = 92; hi = 88; tint = 24; disp = true; }
+                case STYLE_LIQUID -> { blur = 30; ref = 96; hi = 92; tint = 18; disp = true; }
+                case STYLE_CLEAR -> { blur = 14; ref = 80; hi = 88; tint = 12; disp = true; }
+                case STYLE_FROSTED -> { blur = 84; ref = 26; hi = 52; tint = 60; disp = false; }
+                case STYLE_EDGE_LIGHTING -> { blur = 0; ref = 0; hi = 82; tint = 36; disp = false; }
+                case STYLE_COUI_GLASS -> { blur = 0; ref = 0; hi = 88; tint = 44; disp = false; }
+                default -> { blur = 52; ref = 48; hi = 74; tint = 36; disp = false; }
             }
-            return new LiquidGlass(
-                    enabled, s, blur, ref, hi, tint, disp, tiltReactive,
-                    bottomButtons, bigMediaArt, keepWhiteActive,
+            boolean nextWhiteActive = (s == STYLE_COUI_GLASS) ? true : keepWhiteActive;
+            return copy(enabled, s, blur, ref, hi, tint, disp, tiltReactive,
+                    bottomButtons, bigMediaArt, nextWhiteActive,
                     ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
                     activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels,
                     notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
-                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight);
+                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting,
+                    lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset,
+                    glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
 
         public LiquidGlass withEnabled(boolean v) {
-            return new LiquidGlass(v, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent,
-                    dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive,
-                    ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
-                    activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels,
-                    notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
-                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight);
+            return copy(v, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withBlurPercent(int v) {
-            return new LiquidGlass(enabled, style, clamp100(v), refractionPercent, highlightPercent, tintOpacityPercent,
-                    dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive,
-                    ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
-                    activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels,
-                    notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
-                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight);
+            return copy(enabled, style, clamp(v, 0, 100), refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withRefractionPercent(int v) {
-            return new LiquidGlass(enabled, style, blurPercent, clamp100(v), highlightPercent, tintOpacityPercent,
-                    dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive,
-                    ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
-                    activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels,
-                    notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
-                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight);
+            return copy(enabled, style, blurPercent, clamp(v, 0, 100), highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withHighlightPercent(int v) {
-            return new LiquidGlass(enabled, style, blurPercent, refractionPercent, clamp100(v), tintOpacityPercent,
-                    dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive,
-                    ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
-                    activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels,
-                    notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
-                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight);
+            return copy(enabled, style, blurPercent, refractionPercent, clamp(v, 0, 100), tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withTintOpacityPercent(int v) {
-            return new LiquidGlass(enabled, style, blurPercent, refractionPercent, highlightPercent, clamp100(v),
-                    dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive,
-                    ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
-                    activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels,
-                    notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
-                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight);
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, clamp(v, 0, 100), dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withDispersion(boolean v) {
-            return new LiquidGlass(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent,
-                    v, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive,
-                    ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
-                    activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels,
-                    notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
-                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight);
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, v, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withTiltReactive(boolean v) {
-            return new LiquidGlass(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent,
-                    dispersion, v, bottomButtons, bigMediaArt, keepWhiteActive,
-                    ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
-                    activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels,
-                    notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
-                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight);
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, v, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withBottomButtons(boolean v) {
-            return new LiquidGlass(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent,
-                    dispersion, tiltReactive, v, bigMediaArt, keepWhiteActive,
-                    ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
-                    activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels,
-                    notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
-                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight);
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, v, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withBigMediaArt(boolean v) {
-            return new LiquidGlass(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent,
-                    dispersion, tiltReactive, bottomButtons, v, keepWhiteActive,
-                    ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
-                    activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels,
-                    notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
-                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight);
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, v, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withKeepWhiteActive(boolean v) {
-            return new LiquidGlass(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent,
-                    dispersion, tiltReactive, bottomButtons, bigMediaArt, v,
-                    ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
-                    activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels,
-                    notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
-                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight);
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, v, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withCcTilesEnabled(boolean v) {
-            return new LiquidGlass(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent,
-                    dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive,
-                    v, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
-                    activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels,
-                    notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
-                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight);
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, v, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withCircularTiles(boolean v) {
-            return new LiquidGlass(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent,
-                    dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive,
-                    ccTilesEnabled, v, autoDarkenLightBg, darkenStrengthPercent,
-                    activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels,
-                    notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
-                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight);
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, v, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withAutoDarkenLightBg(boolean v) {
-            return new LiquidGlass(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent,
-                    dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive,
-                    ccTilesEnabled, circularTiles, v, darkenStrengthPercent,
-                    activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels,
-                    notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
-                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight);
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, v, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withDarkenStrengthPercent(int v) {
-            return new LiquidGlass(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent,
-                    dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive,
-                    ccTilesEnabled, circularTiles, autoDarkenLightBg, clamp100(v),
-                    activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels,
-                    notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
-                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight);
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, clamp(v, 0, 100), activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withActiveTintOpacityPercent(int v) {
-            return new LiquidGlass(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent,
-                    dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive,
-                    ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
-                    clamp100(v), blackIconsAndFont, slidersGlass, secondaryPanels,
-                    notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
-                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight);
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, clamp(v, 0, 100), blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withBlackIconsAndFont(boolean v) {
-            return new LiquidGlass(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent,
-                    dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive,
-                    ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
-                    activeTintOpacityPercent, v, slidersGlass, secondaryPanels,
-                    notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
-                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight);
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, v, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withSlidersGlass(boolean v) {
-            return new LiquidGlass(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent,
-                    dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive,
-                    ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
-                    activeTintOpacityPercent, blackIconsAndFont, v, secondaryPanels,
-                    notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
-                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight);
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, v, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withSecondaryPanels(boolean v) {
-            return new LiquidGlass(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent,
-                    dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive,
-                    ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
-                    activeTintOpacityPercent, blackIconsAndFont, slidersGlass, v,
-                    notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
-                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight);
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, v, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withNotifCardsGlass(boolean v) {
-            return new LiquidGlass(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent,
-                    dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive,
-                    ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
-                    activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels,
-                    v, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
-                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight);
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, v, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withNotifHighlight(boolean v) {
-            return new LiquidGlass(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent,
-                    dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive,
-                    ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
-                    activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels,
-                    notifCardsGlass, v, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
-                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight);
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, v, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withNotifGreyMaskRemovalPercent(int v) {
-            return new LiquidGlass(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent,
-                    dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive,
-                    ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
-                    activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels,
-                    notifCardsGlass, notifHighlight, clamp100(v), headsUpGlass, iosNotifStyle,
-                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight);
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, clamp(v, 0, 100), headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withHeadsUpGlass(boolean v) {
-            return new LiquidGlass(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent,
-                    dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive,
-                    ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
-                    activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels,
-                    notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, v, iosNotifStyle,
-                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight);
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, v, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withIosNotifStyle(boolean v) {
-            return new LiquidGlass(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent,
-                    dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive,
-                    ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
-                    activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels,
-                    notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, v,
-                    fluidCloudGlass, volumePanelGlass, volumePanelHighlight);
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, v, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withFluidCloudGlass(boolean v) {
-            return new LiquidGlass(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent,
-                    dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive,
-                    ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
-                    activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels,
-                    notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
-                    v, volumePanelGlass, volumePanelHighlight);
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, v, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withVolumePanelGlass(boolean v) {
-            return new LiquidGlass(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent,
-                    dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive,
-                    ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
-                    activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels,
-                    notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
-                    fluidCloudGlass, v, volumePanelHighlight);
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, v, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
-
         public LiquidGlass withVolumePanelHighlight(boolean v) {
-            return new LiquidGlass(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent,
-                    dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive,
-                    ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent,
-                    activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels,
-                    notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle,
-                    fluidCloudGlass, volumePanelGlass, v);
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, v, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
+        }
+        public LiquidGlass withEdgeLighting(boolean v) {
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, v, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
+        }
+        public LiquidGlass withLowPerformanceMode(boolean v) {
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, v, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
+        }
+        public LiquidGlass withRimWidthPercent(int v) {
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, clamp(v, 50, 200), saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
+        }
+        public LiquidGlass withSaturationPercent(int v) {
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, clamp(v, 50, 180), brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
+        }
+        public LiquidGlass withBrightnessOffset(int v) {
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, clamp(v, -50, 50), glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
+        }
+        public LiquidGlass withGlassDimmingPercent(int v) {
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, clamp(v, 0, 200), glassWarmth, glassContrast, highlightAngleDeg);
+        }
+        public LiquidGlass withGlassWarmth(int v) {
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, clamp(v, -50, 50), glassContrast, highlightAngleDeg);
+        }
+        public LiquidGlass withGlassContrast(int v) {
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, clamp(v, -50, 50), highlightAngleDeg);
+        }
+        public LiquidGlass withHighlightAngleDeg(int v) {
+            return copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, clamp(v, 0, 360));
         }
 
-        private static int clamp100(int v) {
-            return Math.max(0, Math.min(100, v));
+        public LiquidGlass withApplyScope(int scopeIndex) {
+            return switch (scopeIndex) {
+                case 1 -> copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, true, bigMediaArt, keepWhiteActive, true, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, true, secondaryPanels, false, notifHighlight, notifGreyMaskRemovalPercent, false, iosNotifStyle, false, false, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
+                case 2 -> copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, false, bigMediaArt, keepWhiteActive, false, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, false, secondaryPanels, true, notifHighlight, notifGreyMaskRemovalPercent, true, iosNotifStyle, false, false, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
+                default -> copy(enabled, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, true, bigMediaArt, keepWhiteActive, true, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, true, secondaryPanels, true, notifHighlight, notifGreyMaskRemovalPercent, true, iosNotifStyle, true, true, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
+            };
+        }
+
+        public int applyScopeIndex() {
+            boolean allCc = ccTilesEnabled && slidersGlass && bottomButtons;
+            boolean allNotif = notifCardsGlass && headsUpGlass;
+            if (allCc && allNotif && volumePanelGlass) return 0; // All supported surfaces
+            if (allCc && !notifCardsGlass && !headsUpGlass && !volumePanelGlass && !fluidCloudGlass) return 1; // Control Centre only
+            if (!ccTilesEnabled && !slidersGlass && allNotif && !volumePanelGlass && !fluidCloudGlass) return 2; // Notifications only
+            return 3; // Custom
+        }
+
+        private static int clamp(int v, int lo, int hi) {
+            return Math.max(lo, Math.min(hi, v));
         }
     }
 
@@ -418,10 +361,39 @@ public final class PanelSettings {
         }
     }
 
+    public record NotifStack(
+            boolean enabled,
+            boolean collapseMorph,
+            boolean childBlur,
+            int maxLayers,
+            int veilPercent,
+            int blurAlphaPercent
+    ) {
+        public NotifStack withEnabled(boolean v) {
+            return new NotifStack(v, collapseMorph, childBlur, maxLayers, veilPercent, blurAlphaPercent);
+        }
+        public NotifStack withCollapseMorph(boolean v) {
+            return new NotifStack(enabled, v, childBlur, maxLayers, veilPercent, blurAlphaPercent);
+        }
+        public NotifStack withChildBlur(boolean v) {
+            return new NotifStack(enabled, collapseMorph, v, maxLayers, veilPercent, blurAlphaPercent);
+        }
+        public NotifStack withMaxLayers(int v) {
+            return new NotifStack(enabled, collapseMorph, childBlur, Math.max(1, Math.min(3, v)), veilPercent, blurAlphaPercent);
+        }
+        public NotifStack withVeilPercent(int v) {
+            return new NotifStack(enabled, collapseMorph, childBlur, maxLayers, Math.max(0, Math.min(200, v)), blurAlphaPercent);
+        }
+        public NotifStack withBlurAlphaPercent(int v) {
+            return new NotifStack(enabled, collapseMorph, childBlur, maxLayers, veilPercent, Math.max(40, Math.min(100, v)));
+        }
+    }
+
     static final LiquidGlass DEFAULT_LIQUID_GLASS = LiquidGlass.preset(
             LiquidGlass.STYLE_LIQUID, false, true, false, false);
     static final Extras DEFAULT_EXTRAS = new Extras(false, false, false, false, false, false);
     static final BackgroundBlur DEFAULT_BG_BLUR = new BackgroundBlur(false, 100, 100);
+    static final NotifStack DEFAULT_NOTIF_STACK = new NotifStack(false, true, true, 2, 100, 100);
 
     private static volatile XposedService service;
     private static final Executor PUBLISHER = Executors.newSingleThreadExecutor();
@@ -439,6 +411,50 @@ public final class PanelSettings {
 
     public static BackgroundBlur backgroundBlur(Context context) { return readBackgroundBlur(local(context)); }
     public static BackgroundBlur defaultBackgroundBlur() { return DEFAULT_BG_BLUR; }
+
+    public static NotifStack notifStack(Context context) { return readNotifStack(local(context)); }
+    public static NotifStack defaultNotifStack() { return DEFAULT_NOTIF_STACK; }
+
+    static NotifStack readNotifStack(SharedPreferences preferences) {
+        if (preferences == null) return DEFAULT_NOTIF_STACK;
+        String stored = preferences.getString(NOTIF_STACK, "");
+        if (!stored.startsWith(NOTIF_STACK_FORMAT)) return DEFAULT_NOTIF_STACK;
+        String[] f = stored.substring(NOTIF_STACK_FORMAT.length()).split(",");
+        if (f.length < 6) return DEFAULT_NOTIF_STACK;
+        try {
+            return new NotifStack(
+                    "1".equals(f[0]),
+                    "1".equals(f[1]),
+                    "1".equals(f[2]),
+                    Math.max(1, Math.min(3, Integer.parseInt(f[3]))),
+                    Math.max(0, Math.min(200, Integer.parseInt(f[4]))),
+                    Math.max(40, Math.min(100, Integer.parseInt(f[5]))));
+        } catch (NumberFormatException ignored) {
+            return DEFAULT_NOTIF_STACK;
+        }
+    }
+
+    private static String serializeNotifStack(NotifStack s) {
+        return NOTIF_STACK_FORMAT
+                + (s.enabled() ? "1" : "0") + ','
+                + (s.collapseMorph() ? "1" : "0") + ','
+                + (s.childBlur() ? "1" : "0") + ','
+                + s.maxLayers() + ','
+                + s.veilPercent() + ','
+                + s.blurAlphaPercent();
+    }
+
+    public static boolean setNotifStack(Context context, NotifStack value) {
+        if (!local(context).edit().putString(NOTIF_STACK, serializeNotifStack(value)).commit()) return false;
+        publishLater(context, false);
+        return true;
+    }
+
+    public static boolean resetNotifStack(Context context) {
+        if (!local(context).edit().remove(NOTIF_STACK).commit()) return false;
+        publishLater(context, false);
+        return true;
+    }
 
     public static Extras extras(Context context) { return readExtras(local(context)); }
     public static Extras defaultExtras() { return DEFAULT_EXTRAS; }
@@ -506,11 +522,18 @@ public final class PanelSettings {
 
     static LiquidGlass readLiquidGlass(SharedPreferences preferences) {
         String stored = preferences.getString(LIQUID_GLASS, "");
-        boolean isV3 = stored.startsWith(GLASS_FORMAT);
-        boolean isV2 = !isV3 && stored.startsWith(GLASS_FORMAT_V2);
-        boolean isV1 = !isV3 && !isV2 && stored.startsWith(GLASS_FORMAT_V1);
-        if (!isV3 && !isV2 && !isV1) return DEFAULT_LIQUID_GLASS;
-        int prefixLen = isV3 ? GLASS_FORMAT.length() : (isV2 ? GLASS_FORMAT_V2.length() : GLASS_FORMAT_V1.length());
+        boolean isV5 = stored.startsWith(GLASS_FORMAT);
+        boolean isV4 = !isV5 && stored.startsWith(GLASS_FORMAT_V4);
+        boolean isV3 = !isV5 && !isV4 && stored.startsWith(GLASS_FORMAT_V3);
+        boolean isV2 = !isV5 && !isV4 && !isV3 && stored.startsWith(GLASS_FORMAT_V2);
+        boolean isV1 = !isV5 && !isV4 && !isV3 && !isV2 && stored.startsWith(GLASS_FORMAT_V1);
+        if (!isV5 && !isV4 && !isV3 && !isV2 && !isV1) return DEFAULT_LIQUID_GLASS;
+        boolean hasV3Fields = isV5 || isV4 || isV3;
+        boolean hasV4Fields = isV5 || isV4;
+        int prefixLen = isV5 ? GLASS_FORMAT.length()
+                : (isV4 ? GLASS_FORMAT_V4.length()
+                : (isV3 ? GLASS_FORMAT_V3.length()
+                : (isV2 ? GLASS_FORMAT_V2.length() : GLASS_FORMAT_V1.length())));
         String[] f = stored.substring(prefixLen).split(",");
         if (f.length < 10) return DEFAULT_LIQUID_GLASS;
         try {
@@ -533,37 +556,49 @@ public final class PanelSettings {
             boolean bigMedia = "1".equals(f[9]);
             boolean keepWhite = f.length >= 11 && "1".equals(f[10]);
 
-            boolean ccTiles = !isV3 || f.length < 12 || "1".equals(f[11]);
-            boolean circular = !isV3 || f.length < 13 || "1".equals(f[12]);
-            boolean autoDarken = !isV3 || f.length < 14 || "1".equals(f[13]);
-            int darkenStr = (isV3 && f.length >= 15) ? clamp100(Integer.parseInt(f[14])) : 30;
-            int activeTintOp = (isV3 && f.length >= 16) ? clamp100(Integer.parseInt(f[15])) : 68;
-            boolean blackIcons = isV3 && f.length >= 17 && "1".equals(f[16]);
-            boolean sliders = !isV3 || f.length < 18 || "1".equals(f[17]);
-            boolean secondary = isV3 && f.length >= 19 && "1".equals(f[18]);
+            boolean ccTiles = !hasV3Fields || f.length < 12 || "1".equals(f[11]);
+            boolean circular = !hasV3Fields || f.length < 13 || "1".equals(f[12]);
+            boolean autoDarken = !hasV3Fields || f.length < 14 || "1".equals(f[13]);
+            int darkenStr = (hasV3Fields && f.length >= 15) ? clamp100(Integer.parseInt(f[14])) : 30;
+            int activeTintOp = (hasV3Fields && f.length >= 16) ? clamp100(Integer.parseInt(f[15])) : 68;
+            boolean blackIcons = hasV3Fields && f.length >= 17 && "1".equals(f[16]);
+            boolean sliders = !hasV3Fields || f.length < 18 || "1".equals(f[17]);
+            boolean secondary = hasV3Fields && f.length >= 19 && "1".equals(f[18]);
 
-            boolean notifCards = !isV3 || f.length < 20 || "1".equals(f[19]);
-            boolean notifHi = !isV3 || f.length < 21 || "1".equals(f[20]);
-            int notifMaskRem = (isV3 && f.length >= 22) ? clamp100(Integer.parseInt(f[21])) : 40;
-            boolean headsUp = !isV3 || f.length < 23 || "1".equals(f[22]);
-            boolean iosNotif = isV3 && f.length >= 24 && "1".equals(f[23]);
+            boolean notifCards = !hasV3Fields || f.length < 20 || "1".equals(f[19]);
+            boolean notifHi = !hasV3Fields || f.length < 21 || "1".equals(f[20]);
+            int notifMaskRem = (hasV3Fields && f.length >= 22) ? clamp100(Integer.parseInt(f[21])) : 40;
+            boolean headsUp = !hasV3Fields || f.length < 23 || "1".equals(f[22]);
+            boolean iosNotif = hasV3Fields && f.length >= 24 && "1".equals(f[23]);
 
-            boolean fluidCloud = isV3 && f.length >= 25 && "1".equals(f[24]);
-            boolean volGlass = !isV3 || f.length < 26 || "1".equals(f[25]);
-            boolean volHi = !isV3 || f.length < 27 || "1".equals(f[26]);
+            boolean fluidCloud = hasV3Fields && f.length >= 25 && "1".equals(f[24]);
+            boolean volGlass = !hasV3Fields || f.length < 26 || "1".equals(f[25]);
+            boolean volHi = !hasV3Fields || f.length < 27 || "1".equals(f[26]);
+            boolean edgeLight = !hasV4Fields || f.length < 28 || "1".equals(f[27]);
+
+            boolean lowPerf = isV5 && f.length >= 29 && "1".equals(f[28]);
+            int rimWidth = (isV5 && f.length >= 30) ? clampRange(Integer.parseInt(f[29]), 50, 200) : 100;
+            int satPct = (isV5 && f.length >= 31) ? clampRange(Integer.parseInt(f[30]), 50, 180) : 105;
+            int brightOff = (isV5 && f.length >= 32) ? clampRange(Integer.parseInt(f[31]), -50, 50) : 0;
+            int dimPct = (isV5 && f.length >= 33) ? clampRange(Integer.parseInt(f[32]), 0, 200) : 100;
+            int warmth = (isV5 && f.length >= 34) ? clampRange(Integer.parseInt(f[33]), -50, 50) : 0;
+            int contrast = (isV5 && f.length >= 35) ? clampRange(Integer.parseInt(f[34]), -50, 50) : 0;
+            int angleDeg = (isV5 && f.length >= 36) ? clampRange(Integer.parseInt(f[35]), 0, 360) : 0;
 
             return new LiquidGlass(
                     enabled, style, blur, refraction, highlight, tint, dispersion, tilt,
                     bottomBtns, bigMedia, keepWhite,
                     ccTiles, circular, autoDarken, darkenStr, activeTintOp, blackIcons, sliders, secondary,
                     notifCards, notifHi, notifMaskRem, headsUp, iosNotif,
-                    fluidCloud, volGlass, volHi);
+                    fluidCloud, volGlass, volHi, edgeLight,
+                    lowPerf, rimWidth, satPct, brightOff, dimPct, warmth, contrast, angleDeg);
         } catch (NumberFormatException invalid) {
             return DEFAULT_LIQUID_GLASS;
         }
     }
 
     private static int clamp100(int v) { return Math.max(0, Math.min(100, v)); }
+    private static int clampRange(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
 
     private static String serializeLiquidGlass(LiquidGlass g) {
         return GLASS_FORMAT
@@ -593,7 +628,16 @@ public final class PanelSettings {
                 + (g.iosNotifStyle() ? "1" : "0") + ','
                 + (g.fluidCloudGlass() ? "1" : "0") + ','
                 + (g.volumePanelGlass() ? "1" : "0") + ','
-                + (g.volumePanelHighlight() ? "1" : "0");
+                + (g.volumePanelHighlight() ? "1" : "0") + ','
+                + (g.edgeLighting() ? "1" : "0") + ','
+                + (g.lowPerformanceMode() ? "1" : "0") + ','
+                + g.rimWidthPercent() + ','
+                + g.saturationPercent() + ','
+                + g.brightnessOffset() + ','
+                + g.glassDimmingPercent() + ','
+                + g.glassWarmth() + ','
+                + g.glassContrast() + ','
+                + g.highlightAngleDeg();
     }
 
     public static boolean setLiquidGlass(Context context, LiquidGlass value) {
@@ -763,18 +807,21 @@ public final class PanelSettings {
             String glass = local(context).getString(LIQUID_GLASS, "");
             String extras = local(context).getString(EXTRAS, "");
             String bgBlur = local(context).getString(BG_BLUR, "");
+            String notifStack = local(context).getString(NOTIF_STACK, "");
             if (!preferences.contains(ENABLED) || preferences.getBoolean(ENABLED, false) != enabled
                     || preferences.getInt(CASCADE, DEFAULT_CASCADE) != cascade
                     || !appearance.equals(preferences.getString(APPEARANCE, ""))
                     || !glass.equals(preferences.getString(LIQUID_GLASS, ""))
                     || !extras.equals(preferences.getString(EXTRAS, ""))
                     || !bgBlur.equals(preferences.getString(BG_BLUR, ""))
+                    || !notifStack.equals(preferences.getString(NOTIF_STACK, ""))
                     || preferences.getBoolean(WIDE_FOLDERS, false) != wideFolders) {
                 if (!preferences.edit().putBoolean(ENABLED, enabled).putInt(CASCADE, cascade)
                         .putString(APPEARANCE, appearance)
                         .putString(LIQUID_GLASS, glass)
                         .putString(EXTRAS, extras)
                         .putString(BG_BLUR, bgBlur)
+                        .putString(NOTIF_STACK, notifStack)
                         .putBoolean(WIDE_FOLDERS, wideFolders).commit()) {
                     Log.w(ControlCentreModule.TAG, "Unable to publish grid settings to LSPosed");
                 }

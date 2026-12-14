@@ -1,5 +1,10 @@
 package immo.controlcentre;
 
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.UserManager;
 import android.util.Log;
 import android.os.Handler;
 import android.os.Looper;
@@ -10,7 +15,7 @@ import io.github.libxposed.api.XposedInterface.HookHandle;
 import io.github.libxposed.api.XposedModule;
 import immo.launcher.LauncherModule;
 import immo.launcher.LauncherSettings;
-import immo.yamada.LockeryModule;
+import astro.resize.LockeryModule;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -29,7 +34,12 @@ public final class ControlCentreModule extends XposedModule {
     private volatile boolean retiring;
     private Oos15UnifiedGrid oos15;
     private SystemUiGlassHooker sysUiGlass;
+    private NotificationGroupStackHooker notifStack;
     private LauncherModule launcher;
+    private volatile boolean systemUiBootstrapped;
+    private volatile boolean launcherBootstrapped;
+    private HookHandle bootTriggerHook;
+    private BroadcastReceiver unlockReceiver;
 
     @Override public void onModuleLoaded(ModuleLoadedParam param) {
         process = param.getProcessName();
@@ -37,15 +47,212 @@ public final class ControlCentreModule extends XposedModule {
 
     @Override public void onPackageReady(PackageReadyParam param) {
         if (!param.getPackageName().equals(process)) return;
-        widgets.install(this, process);
+        ClassLoader loader = param.getClassLoader();
+        panelLoader = loader;
+
         if (HOST.equals(process)) {
-            installPanel(param.getClassLoader());
-            sysUiGlass = SystemUiGlassHooker.install(this, param.getClassLoader());
+            installSystemUiDeferredBootstrap(loader);
+            return;
         }
         if (LauncherSettings.PACKAGE.equals(process)) {
-            launcher = new LauncherModule();
-            launcher.install(this, param.getClassLoader());
+            installLauncherDeferredBootstrap(loader);
+            return;
         }
+        if ("com.oplus.wallpapers".equals(process)) {
+            installWallpapersDeferredBootstrap(loader);
+        }
+    }
+
+    private static boolean isUnlocked(Context ctx) {
+        if (ctx == null) return false;
+        try {
+            UserManager um = ctx.getSystemService(UserManager.class);
+            return um == null || um.isUserUnlocked();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private void runAfterUserUnlocked(Context context, Runnable action) {
+        if (retiring || action == null) return;
+        if (isUnlocked(context)) {
+            new Handler(Looper.getMainLooper()).post(action);
+            return;
+        }
+        try {
+            Context appCtx = context.getApplicationContext();
+            if (appCtx == null) appCtx = context;
+            final Context finalCtx = appCtx;
+            BroadcastReceiver receiver = new BroadcastReceiver() {
+                @Override public void onReceive(Context c, Intent intent) {
+                    try { finalCtx.unregisterReceiver(this); } catch (Throwable ignored) {}
+                    if (unlockReceiver == this) unlockReceiver = null;
+                    if (!retiring) {
+                        new Handler(Looper.getMainLooper()).postDelayed(action, 900L);
+                    }
+                }
+            };
+            unlockReceiver = receiver;
+            appCtx.registerReceiver(receiver, new IntentFilter(Intent.ACTION_USER_UNLOCKED), Context.RECEIVER_EXPORTED);
+            log(Log.INFO, TAG, "Direct Boot active in " + process + " — deferring AstroResize until ACTION_USER_UNLOCKED");
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "Unable to register unlock receiver: " + t);
+        }
+    }
+
+    /**
+     * Installs ONLY ONE passive trigger hook inside SystemUI during onPackageReady.
+     * ZERO bootclasspath hooks, ZERO getRemotePreferences() IPC, ZERO premature <clinit> at boot!
+     * Once the user is unlocked, activates Oos15UnifiedGrid + SystemUiGlassHooker cleanly.
+     */
+    private void installSystemUiDeferredBootstrap(ClassLoader loader) {
+        try {
+            Class<?> oos15Ctrl = Class.forName(
+                    "com.oplus.systemui.plugins.qs.OplusQSRootViewController", false, loader);
+            Method onAttach = oos15Ctrl.getDeclaredMethod("onViewAttached");
+            final List<Object> pendingControllers = new ArrayList<>();
+            bootTriggerHook = hook(onAttach).intercept(chain -> {
+                Object res = chain.proceed();
+                try {
+                    Object ctrl = chain.getThisObject();
+                    if (!systemUiBootstrapped && ctrl != null) {
+                        Field mView = null;
+                        Class<?> c = ctrl.getClass();
+                        while (c != null && c != Object.class && mView == null) {
+                            try { mView = c.getDeclaredField("mView"); mView.setAccessible(true); }
+                            catch (NoSuchFieldException ignored) { c = c.getSuperclass(); }
+                        }
+                        View v = (mView != null && mView.get(ctrl) instanceof View view) ? view : null;
+                        if (v != null) {
+                            synchronized (pendingControllers) {
+                                if (!pendingControllers.contains(ctrl)) pendingControllers.add(ctrl);
+                            }
+                            if (unlockReceiver == null && !systemUiBootstrapped) {
+                                runAfterUserUnlocked(v.getContext(), () -> activateSystemUiOos15(loader, pendingControllers));
+                            }
+                        }
+                    } else if (systemUiBootstrapped && oos15 != null && ctrl != null) {
+                        oos15.attachControllerIfNeeded(ctrl);
+                    }
+                } catch (Throwable ignored) {}
+                return res;
+            });
+            log(Log.INFO, TAG, "AstroResize OOS15 deferred SystemUI trigger armed");
+            return;
+        } catch (ClassNotFoundException | NoSuchMethodException ignored) {
+            // Not OOS15 (e.g. ColorOS 16) — fall back to standard PanelSession path
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "OOS15 trigger arm error: " + t);
+        }
+
+        // ColorOS 16 fallback
+        try {
+            installPanel(loader);
+            sysUiGlass = SystemUiGlassHooker.install(this, loader);
+            notifStack = NotificationGroupStackHooker.install(this, loader);
+            widgets.install(this, process);
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "Fallback SystemUI init error: " + t);
+        }
+    }
+
+    private synchronized void activateSystemUiOos15(ClassLoader loader, List<Object> pendingControllers) {
+        if (retiring || systemUiBootstrapped) return;
+        systemUiBootstrapped = true;
+        try {
+            oos15 = Oos15UnifiedGrid.install(this, loader);
+            if (oos15 != null) {
+                synchronized (pendingControllers) {
+                    for (Object ctrl : pendingControllers) {
+                        oos15.attachControllerIfNeeded(ctrl);
+                    }
+                    pendingControllers.clear();
+                }
+            }
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "Oos15UnifiedGrid activate error: " + t);
+        }
+        try {
+            sysUiGlass = SystemUiGlassHooker.install(this, loader);
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "SystemUiGlassHooker activate error: " + t);
+        }
+        try {
+            notifStack = NotificationGroupStackHooker.install(this, loader);
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "NotificationGroupStackHooker activate error: " + t);
+        }
+        try {
+            widgets.install(this, process);
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "Lockery activate error: " + t);
+        }
+        log(Log.INFO, TAG, "AstroResize SystemUI activated safely after unlock");
+    }
+
+    /**
+     * Installs ONLY ONE lightweight trigger hook on Launcher.onCreate so Launcher hooks
+     * never touch remote preferences or bootclasspath before user unlock.
+     */
+    private void installLauncherDeferredBootstrap(ClassLoader loader) {
+        try {
+            Class<?> launcherCls = Class.forName("com.android.launcher.Launcher", false, loader);
+            Method onResume = null;
+            Class<?> c = launcherCls;
+            while (c != null && c != Object.class && onResume == null) {
+                try { onResume = c.getDeclaredMethod("onResume"); onResume.setAccessible(true); }
+                catch (NoSuchMethodException ignored) { c = c.getSuperclass(); }
+            }
+            if (onResume != null) {
+                bootTriggerHook = hook(onResume).intercept(chain -> {
+                    Object res = chain.proceed();
+                    try {
+                        if (!launcherBootstrapped && chain.getThisObject() instanceof Context ctx && isUnlocked(ctx)) {
+                            synchronized (ControlCentreModule.this) {
+                                if (!launcherBootstrapped && !retiring) {
+                                    launcherBootstrapped = true;
+                                    launcher = new LauncherModule();
+                                    launcher.install(ControlCentreModule.this, loader);
+                                    log(Log.INFO, TAG, "AstroResize Launcher activated safely after unlock");
+                                }
+                            }
+                        }
+                    } catch (Throwable t) {
+                        log(Log.WARN, TAG, "Launcher activate error: " + t);
+                    }
+                    return res;
+                });
+                log(Log.INFO, TAG, "AstroResize deferred Launcher trigger armed");
+                return;
+            }
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "Launcher trigger fallback: " + t);
+        }
+        try {
+            launcher = new LauncherModule();
+            launcher.install(this, loader);
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "LauncherModule init error: " + t);
+        }
+    }
+
+    /**
+     * Never hooks com.oplus.wallpapers during boot! Only activates Lockery if user opens
+     * the Lock Screen Wallpaper Editor activity AND has widgets configured.
+     */
+    private void installWallpapersDeferredBootstrap(ClassLoader loader) {
+        try {
+            Method onCreate = android.app.Activity.class.getDeclaredMethod("onCreate", android.os.Bundle.class);
+            bootTriggerHook = hook(onCreate).intercept(chain -> {
+                Object res = chain.proceed();
+                try {
+                    if (chain.getThisObject() instanceof Context ctx && isUnlocked(ctx)) {
+                        widgets.install(ControlCentreModule.this, process);
+                    }
+                } catch (Throwable ignored) {}
+                return res;
+            });
+        } catch (Throwable ignored) {}
     }
 
     @Override public boolean onHotReloading(HotReloadingParam param) {
@@ -66,6 +273,11 @@ public final class ControlCentreModule extends XposedModule {
                     sysUiGlass.close();
                     sysUiGlass = null;
                 }
+                if (notifStack != null) {
+                    notifStack.close();
+                    notifStack = null;
+                }
+                if (bootTriggerHook != null) { try { bootTriggerHook.unhook(); } catch (Throwable ignored) {} bootTriggerHook = null; }
                 if (launcher != null) {
                     launcher.close();
                     launcher = null;

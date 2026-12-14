@@ -1,6 +1,7 @@
 package immo.controlcentre;
 
 import android.app.KeyguardManager;
+import android.os.UserManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
@@ -8,6 +9,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.LayerDrawable;
@@ -22,6 +24,7 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import io.github.libxposed.api.XposedInterface.HookHandle;
@@ -45,6 +48,8 @@ final class Oos15UnifiedGrid {
     private final List<HookHandle> hooks = new ArrayList<>();
     private final WeakHashMap<FrameLayout, Session> sessions = new WeakHashMap<>();
     private volatile boolean retiring;
+    private volatile boolean anyUserUnlocked;
+    private volatile boolean slidersGlassActive;
     private volatile PanelSettings.BackgroundBlur bgBlurConfig = PanelSettings.DEFAULT_BG_BLUR;
 
     private Oos15UnifiedGrid(XposedModule module, Api api, SharedPreferences remoteSettings) {
@@ -65,6 +70,12 @@ final class Oos15UnifiedGrid {
             module.log(Log.WARN, TAG, "AstroResize OOS15 unified grid unavailable: " + error);
             Log.w(TAG, "AstroResize OOS15 unified grid unavailable", error);
             return null;
+        }
+    }
+
+    void attachControllerIfNeeded(Object controller) {
+        if (controller != null && !retiring) {
+            ensureSession(controller);
         }
     }
 
@@ -100,9 +111,13 @@ final class Oos15UnifiedGrid {
             try {
                 FrameLayout root = (FrameLayout) api.fRootView.get(chain.getThisObject());
                 Session session = sessions.get(root);
-                if (session != null && !(boolean) chain.getArg(0)) {
-                    session.onCollapsed();
-                    session.resetPageWhenCollapsed();
+                if (session != null) {
+                    if ((boolean) chain.getArg(0)) {
+                        session.onExpandingStarted();
+                    } else {
+                        session.onCollapsed();
+                        session.resetPageWhenCollapsed();
+                    }
                 }
             } catch (ReflectiveOperationException | RuntimeException ignored) {
             }
@@ -287,6 +302,9 @@ final class Oos15UnifiedGrid {
         } catch (ClassNotFoundException ignored) {
         }
 
+        // Remove OOS15 OplusQsVerticalSeekBar dark charcoal inactive track when Liquid Glass is active
+        installSliderTrackHooks(loader);
+
         // Control Centre Background Blur & Scrim Dim Override (OOS15)
         installBackgroundBlurHooks(loader);
 
@@ -301,6 +319,23 @@ final class Oos15UnifiedGrid {
         }
     }
 
+    private void installSliderTrackHooks(ClassLoader loader) {
+        try {
+            Class<?> seekCls = loader.loadClass("com.oplus.systemui.qs.base.seek.OplusQsVerticalSeekBar");
+            for (Method m : seekCls.getDeclaredMethods()) {
+                String n = m.getName();
+                if ("drawBaseMixInactiveTrack".equals(n)
+                        || "drawMixColorInactiveTrack".equals(n)
+                        || "drawStroke".equals(n)) {
+                    hooks.add(module.hook(m).intercept(chain -> {
+                        if (slidersGlassActive) return null;
+                        return chain.proceed();
+                    }));
+                }
+            }
+        } catch (ClassNotFoundException | RuntimeException ignored) {}
+    }
+
     private void installBackgroundBlurHooks(ClassLoader loader) {
         try {
             bgBlurConfig = PanelSettings.readBackgroundBlur(remoteSettings);
@@ -312,14 +347,15 @@ final class Oos15UnifiedGrid {
             for (Method m : blurUtils.getDeclaredMethods()) {
                 if ("applyBlur".equals(m.getName()) && m.getParameterCount() >= 2 && m.getParameterTypes()[1] == int.class) {
                     hooks.add(module.hook(m).intercept(chain -> {
-                        PanelSettings.BackgroundBlur cfg = bgBlurConfig;
-                        if (cfg != null && cfg.enabled() && isAnySessionRelevant()) {
-                            int orig = (int) chain.getArg(1);
-                            int scaled = Math.max(0, Math.round(orig * (cfg.blurPercent() / 100f)));
-                            Object[] args = chain.getArgs().toArray();
-                            args[1] = scaled;
-                            return chain.proceed(args);
-                        }
+                        try {
+                            PanelSettings.BackgroundBlur cfg = bgBlurConfig;
+                            if (cfg != null && cfg.enabled() && isAnySessionRelevant() && chain.getArg(1) instanceof Integer orig) {
+                                int scaled = Math.max(0, Math.round(orig * (cfg.blurPercent() / 100f)));
+                                Object[] args = chain.getArgs().toArray();
+                                args[1] = scaled;
+                                return chain.proceed(args);
+                            }
+                        } catch (Throwable ignored) {}
                         return chain.proceed();
                     }));
                 } else if ("blurRadiusOfRatio".equals(m.getName()) && m.getParameterCount() == 1 && m.getParameterTypes()[0] == float.class) {
@@ -336,28 +372,7 @@ final class Oos15UnifiedGrid {
         } catch (ClassNotFoundException | RuntimeException ignored) {
         }
 
-        // 2. OplusBlurManager.setBackgroundBlurRadius(Transaction, SurfaceControl, int radius, OplusBlurParam)
-        try {
-            Class<?> obm = loader.loadClass("com.oplus.graphics.OplusBlurManager");
-            for (Method m : obm.getDeclaredMethods()) {
-                if ("setBackgroundBlurRadius".equals(m.getName()) && m.getParameterCount() >= 3 && m.getParameterTypes()[2] == int.class) {
-                    hooks.add(module.hook(m).intercept(chain -> {
-                        PanelSettings.BackgroundBlur cfg = bgBlurConfig;
-                        if (cfg != null && cfg.enabled() && isAnySessionRelevant()) {
-                            int orig = (int) chain.getArg(2);
-                            if (orig > 0) {
-                                int scaled = Math.max(0, Math.round(orig * (cfg.blurPercent() / 100f)));
-                                Object[] args = chain.getArgs().toArray();
-                                args[2] = scaled;
-                                return chain.proceed(args);
-                            }
-                        }
-                        return chain.proceed();
-                    }));
-                }
-            }
-        } catch (ClassNotFoundException | RuntimeException ignored) {
-        }
+        // 2. Bootclasspath OplusBlurManager hook intentionally omitted for 100% reboot stability
 
         // 3. OOS15 ViewBlurProxy.setBlurAmount(float) for full-screen Control Centre blur layers
         try {
@@ -389,12 +404,13 @@ final class Oos15UnifiedGrid {
             Class<?> sc = loader.loadClass("com.android.systemui.statusbar.phone.ScrimController");
             Method updateScrim = sc.getDeclaredMethod("updateScrimColor", View.class, float.class, int.class);
             hooks.add(module.hook(updateScrim).intercept(chain -> {
-                PanelSettings.BackgroundBlur cfg = bgBlurConfig;
-                if (cfg != null && cfg.enabled() && cfg.scrimOpacityPercent() != 100 && isAnySessionExpanded()) {
-                    float orig = (float) chain.getArg(1);
-                    float scaled = Math.max(0f, Math.min(1f, orig * (cfg.scrimOpacityPercent() / 100f)));
-                    return chain.proceed(new Object[]{chain.getArg(0), scaled, chain.getArg(2)});
-                }
+                try {
+                    PanelSettings.BackgroundBlur cfg = bgBlurConfig;
+                    if (cfg != null && cfg.enabled() && cfg.scrimOpacityPercent() != 100 && isAnySessionExpanded() && chain.getArg(1) instanceof Float orig) {
+                        float scaled = Math.max(0f, Math.min(1f, orig * (cfg.scrimOpacityPercent() / 100f)));
+                        return chain.proceed(new Object[]{chain.getArg(0), scaled, chain.getArg(2)});
+                    }
+                } catch (Throwable ignored) {}
                 return chain.proceed();
             }));
         } catch (ReflectiveOperationException | RuntimeException ignored) {
@@ -402,6 +418,7 @@ final class Oos15UnifiedGrid {
     }
 
     private boolean isAnySessionRelevant() {
+        if (!anyUserUnlocked) return false;
         if (SystemUiGlassHooker.isNotificationOrQsOpen()) return true;
         for (Session s : sessions.values()) {
             if (s.isActive() && (s.isExpandedOrOpening())) return true;
@@ -410,6 +427,7 @@ final class Oos15UnifiedGrid {
     }
 
     private boolean isAnySessionExpanded() {
+        if (!anyUserUnlocked) return false;
         if (SystemUiGlassHooker.isNotificationOrQsOpen()) return true;
         for (Session s : sessions.values()) {
             if (s.isActive() && s.isExpandedOrOpening()) return true;
@@ -500,6 +518,7 @@ final class Oos15UnifiedGrid {
         private final TileGrid grid;
         private final SharedPreferences settings;
         private final KeyguardManager keyguard;
+        private final UserManager userManager;
         private final ViewTreeObserver observer;
         private final SharedPreferences.OnSharedPreferenceChangeListener settingsListener;
         private final Runnable applySettings = this::loadSetting;
@@ -570,6 +589,7 @@ final class Oos15UnifiedGrid {
 
             Context context = root.getContext();
             keyguard = context.getSystemService(KeyguardManager.class);
+            userManager = context.getSystemService(UserManager.class);
             Context storage = context.createDeviceProtectedStorageContext();
             gridPreferences = new GridPreferences((storage != null ? storage : context)
                     .getSharedPreferences("astroresize.oos15.grid.v3", Context.MODE_PRIVATE));
@@ -653,10 +673,19 @@ final class Oos15UnifiedGrid {
             grid.setBrightnessMirrorActive(showing);
         }
 
+        void onExpandingStarted() {
+            if (!active) return;
+            if (scroll.getVisibility() != View.VISIBLE) scroll.setVisibility(View.VISIBLE);
+            grid.setGlassBlurFraction(1f);
+            syncBottomButtonsGlass();
+        }
+
         void onCollapsed() {
             grid.setBrightnessMirrorActive(false);
             grid.setGlassBlurFraction(0f);
             scroll.setAlpha(0f);
+            if (scroll.getVisibility() != View.INVISIBLE) scroll.setVisibility(View.INVISIBLE);
+            syncBottomButtonsGlass();
         }
 
         boolean isExpandedOrOpening() {
@@ -741,8 +770,13 @@ final class Oos15UnifiedGrid {
             float expFrac = clamp(readExpandedFraction(), 0f, 1f);
             boolean rootShown = root.isShown();
             float rootAlpha = root.getAlpha();
+            boolean tracking = readIsTracking();
+            float cAlpha = containerArea.getVisibility() == View.VISIBLE ? containerArea.getAlpha() : 0f;
+            boolean openingNow = rootShown && isUserUnlocked()
+                    && (expFrac > 0.0001f || tracking || cAlpha > 0.001f)
+                    && rootAlpha > 0.001f;
 
-            if (!rootShown || expFrac <= 0.005f || rootAlpha <= 0.01f) {
+            if (!openingNow) {
                 grid.setGlassBlurFraction(0f);
                 scroll.setAlpha(0f);
                 scroll.setTranslationY(0f);
@@ -757,13 +791,19 @@ final class Oos15UnifiedGrid {
             float liveBaseTrans = largeContainer != null ? largeContainer.getTranslationY() : rowTransY[0];
             float statusTrans = statusBarContainer != null ? statusBarContainer.getTranslationY() : liveBaseTrans;
             float containerTrans = containerArea.getTranslationY();
-            boolean tracking = readIsTracking();
 
-            // V11 Smooth open/close: NEVER let containerArea alpha drop glass mid-animation!
-            // Drive scroll & Liquid Glass blur smoothly from expFrac * rootAlpha from Frame 1 to Frame N.
-            float cAlpha = containerArea.getVisibility() == View.VISIBLE ? Math.max(containerArea.getAlpha(), expFrac) : expFrac;
-            float smoothAlpha = clamp(Math.min(cAlpha, 1f) * rootAlpha, 0f, 1f);
-            float glassFrac = clamp((float) Math.pow(expFrac, 0.72) * rootAlpha, 0f, 1f);
+            // Mirror horizontal swipe (Control Centre <-> Notification Panel) 1:1 with native containerArea!
+            float containerTransX = containerArea.getTranslationX();
+            float rootTransX = root.getTranslationX();
+            scroll.setTranslationX(containerTransX);
+            float screenW = Math.max(1f, root.getWidth());
+            float hVisibility = clamp(1f - Math.abs(containerTransX + rootTransX) / (screenW * 0.75f), 0f, 1f);
+
+            float boostedExp = clamp(expFrac * 1.45f, 0f, 1f);
+            float baseAlpha = expFrac >= 0.96f ? Math.max(cAlpha, hVisibility * 0.95f) : Math.max(cAlpha, boostedExp);
+            float smoothAlpha = clamp(baseAlpha * rootAlpha * hVisibility, 0f, 1f);
+            // FRAME-0 PERMANENT LIQUID GLASS: instant 1.0f from the very first pixel of swipe!
+            float glassFrac = hVisibility > 0.02f ? 1.0f : 0f;
             scroll.setAlpha(smoothAlpha);
             scroll.setScaleX(containerArea.getScaleX());
             scroll.setScaleY(containerArea.getScaleY());
@@ -793,7 +833,7 @@ final class Oos15UnifiedGrid {
                 float cascadeScale = 0.88f + 0.12f * (1f - smoothInv);
                 float stepLag = dp(10) * smoothInv * openingCascade;
                 for (int r = 0; r < OOS15_PORTRAIT_ROWS; r++) {
-                    float rowA = clamp((expFrac - r * 0.03f) / Math.max(0.25f, 1f - r * 0.03f), 0f, 1f);
+                    float rowA = clamp(Math.max(expFrac * 0.72f, (expFrac - r * 0.008f) / Math.max(0.20f, 1f - r * 0.008f)), 0f, 1f);
                     float rowS = clamp(cascadeScale - r * 0.008f * smoothInv * openingCascade, 0.78f, 1f);
                     float rowOff = r * stepLag;
                     nativeRows.add(new PanelAnimation.RowPose(rowA, rowS, rowOff, 0.5f));
@@ -838,6 +878,7 @@ final class Oos15UnifiedGrid {
                 grid.setWideFolders(settings.getBoolean(PanelSettings.WIDE_FOLDERS, false));
                 liquidGlass = PanelSettings.readLiquidGlass(settings);
                 extras = PanelSettings.readExtras(settings);
+                ownerGrid.slidersGlassActive = enabled && liquidGlass.enabled() && liquidGlass.slidersGlass();
                 ownerGrid.updateBgBlurConfig(PanelSettings.readBackgroundBlur(settings));
                 grid.setLiquidGlass(liquidGlass);
                 if (brightnessSource != null) brightnessSource.setShowPercentage(extras.sliderPercentage());
@@ -878,9 +919,23 @@ final class Oos15UnifiedGrid {
             }
         }
 
+        private boolean isUserUnlocked() {
+            try {
+                boolean unlocked = userManager == null || userManager.isUserUnlocked();
+                if (unlocked) ownerGrid.anyUserUnlocked = true;
+                return unlocked;
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+
         @Override public boolean onPreDraw() {
             if (closed) return true;
             try {
+                if (!isUserUnlocked()) {
+                    deactivate();
+                    return true;
+                }
                 boolean disabled = api.fQsDisabled != null && api.fQsDisabled.getBoolean(controller);
                 if (!enabled || disabled || largeContainer == null || viewPager == null || qsHost == null) {
                     deactivate();
@@ -985,7 +1040,7 @@ final class Oos15UnifiedGrid {
 
                 boolean visible = root.isShown() && (editing || (containerArea.isShown() && readExpandedFraction() > 0.005f));
                 grid.setListening(visible);
-                tiltTracker.setActive(visible && liquidGlass.enabled() && liquidGlass.tiltReactive());
+                tiltTracker.setActive(visible && liquidGlass.enabled() && liquidGlass.edgeLighting() && liquidGlass.tiltReactive() && !liquidGlass.lowPerformanceMode());
                 syncBottomButtonsGlass();
                 syncChromeExtras(visible && !editing);
                 reportStatus(editing ? "editing" : "active");
@@ -1275,9 +1330,10 @@ final class Oos15UnifiedGrid {
             PanelSettings.LiquidGlass editGlass = extras.hideEditBtn() ? PanelSettings.DEFAULT_LIQUID_GLASS : effective;
             PanelSettings.LiquidGlass moreGlass = extras.hideMoreBtn() ? PanelSettings.DEFAULT_LIQUID_GLASS : effective;
             PanelSettings.LiquidGlass settingsGlass = extras.hideSettingsBtn() ? PanelSettings.DEFAULT_LIQUID_GLASS : effective;
-            LiquidGlassEngine.StandaloneGlassDecorator.apply(editBtn, editGlass, tiltTracker.currentAngle(), dark);
-            LiquidGlassEngine.StandaloneGlassDecorator.apply(moreBtn, moreGlass, tiltTracker.currentAngle(), dark);
-            LiquidGlassEngine.StandaloneGlassDecorator.apply(settingsBtn, settingsGlass, tiltTracker.currentAngle(), dark);
+            float btnFrac = (active && root.isShown() && (readExpandedFraction() > 0.0001f || readIsTracking() || root.getAlpha() > 0.002f)) ? 1f : 0f;
+            LiquidGlassEngine.StandaloneGlassDecorator.apply(editBtn, editGlass, tiltTracker.currentAngle(), dark, btnFrac);
+            LiquidGlassEngine.StandaloneGlassDecorator.apply(moreBtn, moreGlass, tiltTracker.currentAngle(), dark, btnFrac);
+            LiquidGlassEngine.StandaloneGlassDecorator.apply(settingsBtn, settingsGlass, tiltTracker.currentAngle(), dark, btnFrac);
 
             boolean forceBlack = active && liquidGlass.enabled() && liquidGlass.blackIconsAndFont();
             applyChromeInk(editBtn, forceBlack);
@@ -1368,6 +1424,7 @@ final class Oos15UnifiedGrid {
 
         private void deactivate() {
             tiltTracker.setActive(false);
+            ownerGrid.slidersGlassActive = false;
             if (!active) return;
             active = false;
             syncBottomButtonsGlass();
@@ -1800,6 +1857,29 @@ final class Oos15UnifiedGrid {
                             fShowBackgroundStroke.setBoolean(seekBar, savedStrokeFlag);
                         }
                     }
+                    Class<?> sc = seekBar.getClass();
+                    while (sc != null && sc != View.class && sc != Object.class) {
+                        for (Field f : sc.getDeclaredFields()) {
+                            String fn = f.getName().toLowerCase();
+                            if (fn.contains("background") || fn.contains("inactive")) {
+                                f.setAccessible(true);
+                                if (Paint.class.isAssignableFrom(f.getType())) {
+                                    Object po = f.get(seekBar);
+                                    if (po instanceof Paint p) {
+                                        p.setAlpha(glassOn ? 0 : 255);
+                                    }
+                                } else if (Drawable.class.isAssignableFrom(f.getType())) {
+                                    Object drObj = f.get(seekBar);
+                                    if (drObj instanceof Drawable dr) {
+                                        dr.mutate().setAlpha(glassOn ? 0 : 255);
+                                    }
+                                } else if (f.getType() == int.class && fn.contains("color") && glassOn) {
+                                    f.setInt(seekBar, Color.TRANSPARENT);
+                                }
+                            }
+                        }
+                        sc = sc.getSuperclass();
+                    }
                 } catch (IllegalAccessException | RuntimeException ignored) {}
                 seekBar.invalidate();
             }
@@ -1821,21 +1901,106 @@ final class Oos15UnifiedGrid {
         /**
          * Keeps Liquid Glass 1:1 locked to OOS15's live slider stretch animation!
          */
+        private boolean deformReflectionInit;
+        private java.lang.reflect.Method mSliderGetBgRect;
+        private java.lang.reflect.Method mSeekBarGetBgRect;
+        private Field fSeekBarDeformTrans;
+        private Field fSeekBarScaleH;
+        private Field fSeekBarScaleW;
+
+        private void initDeformReflection() {
+            if (deformReflectionInit) return;
+            deformReflectionInit = true;
+            try { mSliderGetBgRect = slider.getClass().getMethod("getBackgroundRect"); } catch (Throwable ignored) {}
+            if (seekBar != null) {
+                try { mSeekBarGetBgRect = seekBar.getClass().getMethod("getBackgroundRect"); } catch (Throwable ignored) {}
+                Class<?> c = seekBar.getClass();
+                while (c != null && c != View.class && c != Object.class) {
+                    for (Field f : c.getDeclaredFields()) {
+                        String n = f.getName();
+                        if (f.getType() == float.class) {
+                            if (fSeekBarDeformTrans == null && (n.contains("DeformedTrans") || n.contains("deformTrans") || n.equals("mDeformedTranslation") || n.equals("mOverScrollOffset"))) {
+                                f.setAccessible(true);
+                                fSeekBarDeformTrans = f;
+                            } else if (fSeekBarScaleH == null && (n.equals("mScaleHeight") || n.equals("mHeightDeformedScale") || n.equals("mScaleY"))) {
+                                f.setAccessible(true);
+                                fSeekBarScaleH = f;
+                            } else if (fSeekBarScaleW == null && (n.equals("mScaleWidth") || n.equals("mWidthDeformedScale") || n.equals("mScaleX"))) {
+                                f.setAccessible(true);
+                                fSeekBarScaleW = f;
+                            }
+                        }
+                    }
+                    c = c.getSuperclass();
+                }
+            }
+        }
+
         private void syncGlassTransformNow() {
             View g = linkedGlass;
             if (!glassMode || g == null) return;
+            initDeformReflection();
+
             float sx = slider.getScaleX();
             float sy = slider.getScaleY();
             float tx = slider.getTranslationX();
             float ty = slider.getTranslationY();
+
             if (seekBar != null) {
-                sx *= seekBar.getScaleX();
-                sy *= seekBar.getScaleY();
-                tx += seekBar.getTranslationX();
-                ty += seekBar.getTranslationY();
+                View cur = seekBar;
+                while (cur != null && cur != slider && cur != this) {
+                    sx *= cur.getScaleX();
+                    sy *= cur.getScaleY();
+                    tx += cur.getTranslationX();
+                    ty += cur.getTranslationY();
+                    ViewParent vp = cur.getParent();
+                    cur = (vp instanceof View v) ? v : null;
+                }
             }
+
+            boolean appliedRectDeform = false;
+            try {
+                Object rObj = (mSliderGetBgRect != null) ? mSliderGetBgRect.invoke(slider)
+                        : ((mSeekBarGetBgRect != null && seekBar != null) ? mSeekBarGetBgRect.invoke(seekBar) : null);
+                if (rObj instanceof Rect r && r.width() > 4 && r.height() > 4) {
+                    int baseW = slider.getWidth();
+                    int baseH = slider.getHeight();
+                    if (baseW > 4 && baseH > 4) {
+                        float rSx = r.width() / (float) baseW;
+                        float rSy = r.height() / (float) baseH;
+                        float rTx = (r.left + r.right) * 0.5f - baseW * 0.5f;
+                        float rTy = (r.top + r.bottom) * 0.5f - baseH * 0.5f;
+                        if (rSx > 0.5f && rSx < 1.5f && rSy > 0.5f && rSy < 1.5f) {
+                            sx *= rSx;
+                            sy *= rSy;
+                            tx += rTx;
+                            ty += rTy;
+                            appliedRectDeform = true;
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {}
+
+            if (!appliedRectDeform && seekBar != null) {
+                try {
+                    if (fSeekBarDeformTrans != null) {
+                        float dt = fSeekBarDeformTrans.getFloat(seekBar);
+                        if (Math.abs(dt) > 0.05f && Math.abs(dt) < 120f) ty += dt;
+                    }
+                    if (fSeekBarScaleH != null) {
+                        float sh = fSeekBarScaleH.getFloat(seekBar);
+                        if (sh > 0.6f && sh < 1.4f) sy *= sh;
+                    }
+                    if (fSeekBarScaleW != null) {
+                        float sw = fSeekBarScaleW.getFloat(seekBar);
+                        if (sw > 0.6f && sw < 1.4f) sx *= sw;
+                    }
+                } catch (Throwable ignored) {}
+            }
+
             if (horizontal) {
-                float tmp = sx; sx = sy; sy = tmp;
+                float tmpS = sx; sx = sy; sy = tmpS;
+                float tmpT = tx; tx = -ty; ty = tmpT;
             }
             g.setPivotX(g.getWidth() * 0.5f);
             g.setPivotY(g.getHeight() * 0.5f);
@@ -1886,6 +2051,7 @@ final class Oos15UnifiedGrid {
         }
 
         @Override protected void dispatchDraw(Canvas canvas) {
+            syncGlassTransformNow();
             super.dispatchDraw(canvas);
             if (showPercentage && seekBar != null && getWidth() > 0 && getHeight() > 0) {
                 int min = seekBar.getMin();

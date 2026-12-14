@@ -29,3 +29,37 @@ internal suspend fun runRootCommand(command: String, timeoutSeconds: Long, outpu
         if (process.isAlive) process.destroyForcibly()
     }
 }
+
+internal fun detectRootStatusBlocking(): String {
+    val attempts = listOf(
+        listOf("su", "-v"),
+        listOf("su", "-V"),
+        listOf("su", "-c", "su -v"),
+    )
+    var nameOut = ""
+    var codeOut = ""
+    for (cmd in attempts) {
+        try {
+            val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
+            if (p.waitFor(1200, TimeUnit.MILLISECONDS)) {
+                val text = p.inputStream.bufferedReader().readText().trim()
+                if (p.exitValue() == 0 && text.isNotEmpty()) {
+                    if (cmd.contains("-V")) {
+                        if (codeOut.isEmpty()) codeOut = text.lineSequence().firstOrNull()?.trim().orEmpty()
+                    } else if (nameOut.isEmpty()) {
+                        nameOut = text.lineSequence().firstOrNull()?.trim().orEmpty()
+                    }
+                }
+            } else {
+                p.destroyForcibly()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+    return when {
+        nameOut.isNotEmpty() && codeOut.isNotEmpty() && !nameOut.contains(codeOut) -> "$nameOut ($codeOut)"
+        nameOut.isNotEmpty() -> nameOut
+        codeOut.isNotEmpty() -> "Root ($codeOut)"
+        else -> "Not detected"
+    }
+}

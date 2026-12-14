@@ -2,13 +2,18 @@ package immo.customizer
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,11 +24,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -46,49 +49,43 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import immo.yamada.R
+import astro.resize.R
 import io.github.suqi8.coui.kmp.basic.FloatingNavigationBar
 import io.github.suqi8.coui.kmp.basic.FloatingNavigationBarDefaults
 import io.github.suqi8.coui.kmp.basic.FloatingNavigationBarItem
 import io.github.suqi8.coui.kmp.basic.Icon
+import io.github.suqi8.coui.kmp.basic.IconButton
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.blur.LayerBackdrop
 import io.github.suqi8.coui.kmp.blur.blur
 import io.github.suqi8.coui.kmp.blur.drawBackdrop
 import io.github.suqi8.coui.kmp.blur.layerBackdrop
 import io.github.suqi8.coui.kmp.blur.rememberLayerBackdrop
-import io.github.suqi8.coui.kmp.effect.COUIMaterialEffect.materialPanel
 import io.github.suqi8.coui.kmp.effect.LocalMaterialBackdrop
-import io.github.suqi8.coui.kmp.squircle.SquircleShape
-import io.github.suqi8.coui.kmp.theme.COUITheme
 
 internal enum class DashboardTab(val label: Int, val icon: Int) {
     HOME(R.string.customizer_home, R.drawable.ic_tab_home),
     MODULES(R.string.customizer_modules, R.drawable.ic_tab_modules),
-    SETTINGS(R.string.customizer_settings, R.drawable.ic_dashboard_settings),
+    ABOUT(R.string.customizer_about, R.drawable.ic_tab_about),
 }
 
-private val dockMargin = 10.dp
+private val dockMargin = 2.dp
 
 @Composable
 internal fun YamadaDashboard(
     colors: SettingsColors,
     appearance: UiAppearanceState,
     active: Boolean,
+    onModuleSearchClick: () -> Unit = {},
     screen: @Composable (DashboardTab, Dp, (DashboardTab) -> Unit) -> Unit,
 ) {
     var selected by rememberSaveable { mutableStateOf(DashboardTab.HOME) }
@@ -127,8 +124,30 @@ internal fun YamadaDashboard(
                     CompositionLocalProvider(LocalMaterialBackdrop provides material) {
                         FloatingNavigationBar(
                             materialEffect = true,
+                            expansionVisible = selected == DashboardTab.MODULES,
                             defaultWindowInsetsPadding = false,
                             horizontalOutSidePadding = 12.dp,
+                            expansion = {
+                                Box(
+                                    modifier = Modifier.size(56.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    IconButton(
+                                        onClick = onModuleSearchClick,
+                                        material = true,
+                                        cornerRadius = 28.dp,
+                                        minWidth = 56.dp,
+                                        minHeight = 56.dp,
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_nav_search),
+                                            contentDescription = stringResource(R.string.modules_search),
+                                            modifier = Modifier.size(22.dp),
+                                            tint = colors.primary,
+                                        )
+                                    }
+                                }
+                            },
                         ) {
                             DashboardTab.entries.forEach { tab ->
                                 FloatingNavigationBarItem(
@@ -153,13 +172,48 @@ internal fun YamadaDashboard(
                         .padding(bottom = dockMargin)
                         .onSizeChanged { dockSpace = with(density) { it.height.toDp() } + dockMargin },
                 ) {
-                    LiquidGlassNavigationPill(
-                        backdrop = backdrop,
-                        colors = colors,
-                        selected = selected,
-                        hideLabels = appearance.bottomBarHideLabels,
-                        onSelect = { selected = it },
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        LiquidGlassNavigationPill(
+                            backdrop = backdrop,
+                            colors = colors,
+                            selected = selected,
+                            hideLabels = appearance.bottomBarHideLabels,
+                            onSelect = { selected = it },
+                        )
+                        AnimatedVisibility(
+                            visible = selected == DashboardTab.MODULES,
+                            enter = fadeIn(tween(180)) + scaleIn(spring(dampingRatio = 0.72f, stiffness = 420f), initialScale = 0.65f) + expandHorizontally(spring(dampingRatio = 0.76f, stiffness = 420f)),
+                            exit = fadeOut(tween(130)) + scaleOut(tween(130), targetScale = 0.65f) + shrinkHorizontally(tween(150)),
+                        ) {
+                            val blurPx = with(density) { 22.dp.toPx() }
+                            val glassFill = if (colors.dark) Color(0x66161B24) else Color(0x88FFFFFF)
+                            Box(
+                                Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .drawBackdrop(
+                                        backdrop = backdrop,
+                                        shape = { CircleShape },
+                                        effects = { blur(blurPx) },
+                                        highlight = { null },
+                                    )
+                                    .background(glassFill)
+                                    .border(1.2.dp, Color.White.copy(alpha = if (colors.dark) 0.45f else 0.85f), CircleShape)
+                                    .clickable(onClick = onModuleSearchClick),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_nav_search),
+                                    contentDescription = stringResource(R.string.modules_search),
+                                    modifier = Modifier.size(22.dp),
+                                    tint = colors.primary,
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -213,7 +267,7 @@ internal fun YamadaDashboard(
 }
 
 @Composable
-private fun LiquidGlassNavigationPill(
+internal fun LiquidGlassNavigationPill(
     backdrop: LayerBackdrop,
     colors: SettingsColors,
     selected: DashboardTab,
@@ -296,66 +350,3 @@ private fun LiquidGlassNavigationPill(
     }
 }
 
-@Composable
-internal fun YamadaHero(version: String) {
-    val picture = rememberLayerBackdrop()
-    val material = rememberSettingsBackdrop(picture)
-    val materialColors = remember { SettingsColors(true).scheme }
-    val interaction = remember { MutableInteractionSource() }
-    val title = stringResource(R.string.customizer_name)
-    Box(Modifier.fillMaxWidth().heightIn(min = 164.dp).clip(SquircleShape(28.dp))) {
-        Box(Modifier.matchParentSize().layerBackdrop(picture).background(Color(0xFF201923))) {
-            LandscapeArtwork(Modifier.matchParentSize())
-            Box(
-                Modifier.matchParentSize().background(
-                    Brush.horizontalGradient(
-                        0f to Color(0xDB111017), .36f to Color(0xA0111017), .74f to Color(0x16111017),
-                    ),
-                ),
-            )
-            Box(
-                Modifier.matchParentSize().background(
-                    Brush.verticalGradient(listOf(Color.Transparent, Color(0x50110C16))),
-                ),
-            )
-        }
-        Column(
-            Modifier.align(Alignment.BottomStart).padding(start = 22.dp, end = 18.dp, top = 18.dp, bottom = 17.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                title, Modifier.semantics { heading() },
-                color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.SemiBold,
-            )
-            COUITheme(colors = materialColors) {
-                CompositionLocalProvider(LocalMaterialBackdrop provides material) {
-                    Box(
-                        Modifier.defaultMinSize(minWidth = 54.dp, minHeight = 34.dp)
-                            .materialPanel(interaction, cornerRadius = 50.dp, enabled = true, motionEnabled = false)
-                            .padding(horizontal = 13.dp, vertical = 5.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(version, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LandscapeArtwork(modifier: Modifier) {
-    Layout(
-        modifier = modifier,
-        content = {
-            Image(painterResource(R.drawable.yamada_hero), contentDescription = null, contentScale = ContentScale.Crop)
-        },
-    ) { content, constraints ->
-        val width = constraints.maxWidth
-        val height = constraints.maxHeight
-        val artwork = content.single().measure(Constraints.fixed(height, width))
-        layout(width, height) {
-            artwork.placeWithLayer((width - height) / 2, (height - width) / 2) { rotationZ = -90f }
-        }
-    }
-}

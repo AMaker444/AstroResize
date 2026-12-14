@@ -90,8 +90,8 @@ import immo.customizer.DisplayThemeLivePreview
 import immo.customizer.UiAppearanceState
 import immo.customizer.glassStyleLabel
 import immo.customizer.runRootCommand
-import immo.yamada.LockeryApplication
-import immo.yamada.R
+import astro.resize.LockeryApplication
+import astro.resize.R
 import io.github.suqi8.coui.kmp.basic.SegmentButton
 import io.github.suqi8.coui.kmp.basic.Switch
 import io.github.suqi8.coui.kmp.basic.Text
@@ -814,7 +814,8 @@ private fun QuickSetupPage(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
-                        PanelSettings.LiquidGlass.STYLE_CLEAR,
+                        PanelSettings.LiquidGlass.STYLE_COUI_GLASS,
+                        PanelSettings.LiquidGlass.STYLE_EDGE_LIGHTING,
                         PanelSettings.LiquidGlass.STYLE_FROSTED,
                     ).forEach { styleId ->
                         SetupPillOption(

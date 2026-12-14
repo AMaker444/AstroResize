@@ -4,14 +4,14 @@ plugins {
 }
 
 android {
-    namespace = "immo.yamada"
+    namespace = "astro.resize"
     compileSdk = 37
     defaultConfig {
-        applicationId = "immo.yamada"
+        applicationId = "astro.resize"
         minSdk = 33
         targetSdk = 37
-        versionCode = 127
-        versionName = "1.0.100-oos15-v11"
+        versionCode = 144
+        versionName = "1.0.100-oos15-v14.2"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -5,9 +5,9 @@
         <item name="android:windowLightNavigationBar">true</item>
     </style>
     <style name="Theme.Lockery.SettingsPage">
-        <item name="android:windowAnimationStyle">@style/Animation.Yamada.SettingsPage</item>
+        <item name="android:windowAnimationStyle">@style/Animation.AstroResize.SettingsPage</item>
     </style>
-    <style name="Animation.Yamada.SettingsPage" parent="android:style/Animation.Activity">
+    <style name="Animation.AstroResize.SettingsPage" parent="android:style/Animation.Activity">
         <item name="android:activityOpenEnterAnimation">@anim/settings_page_forward</item>
         <item name="android:activityOpenExitAnimation">@anim/settings_page_recede</item>
         <item name="android:activityCloseEnterAnimation">@anim/settings_page_return</item>

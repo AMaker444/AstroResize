@@ -6,7 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import androidx.core.content.FileProvider
-import immo.yamada.LockeryApplication
+import astro.resize.LockeryApplication
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
@@ -34,7 +34,7 @@ internal object BugReport {
     private val logCommand = """
         set -o pipefail
         /system/bin/logcat -b main -b system -d -v threadtime -s ControlCentreGrid:V Lockery:V LSPosedFramework:V '*:S' |
-            { grep -E ' (ControlCentreGrid|Lockery)[[:space:]]*:| LSPosedFramework[[:space:]]*:.*\[immo\.yamada,(ControlCentreGrid|Lockery),' || [ "${'$'}?" -eq 1 ]; }
+            { grep -E ' (ControlCentreGrid|Lockery)[[:space:]]*:| LSPosedFramework[[:space:]]*:.*\[astro\.resize,(ControlCentreGrid|Lockery),' || [ "${'$'}?" -eq 1 ]; }
     """.trimIndent()
 
     private val systemUiCrashCommand = """

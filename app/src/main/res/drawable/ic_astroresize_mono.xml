@@ -3,18 +3,42 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Left circular arch 'A' + shared central stem -->
-    <path
-        android:pathData="M27.5,71.5 L27.5,49.75 A13.25,13.25 0 0,1 54,49.75 M54,36.5 L54,71.5 M27.5,58.6 L54,58.6"
-        android:strokeColor="#000000"
-        android:strokeWidth="9"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <!-- Right circular bowl 'R' merged onto central stem + curved leg -->
-    <path
-        android:pathData="M54,36.5 L66,36.5 A11.05,11.05 0 0,1 66,58.6 L54,58.6 M66,58.6 Q75.8,62.0 80.4,71.5"
-        android:strokeColor="#000000"
-        android:strokeWidth="9"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.68"
+        android:scaleY="0.68">
+        <!-- Outer open rounded resize frame -->
+        <path
+            android:pathData="M21,47.5 V31.5 C21,25.7 25.7,21 31.5,21 H76.5 C82.3,21 87,25.7 87,31.5 V76.5 C87,82.3 82.3,87 76.5,87 H58.5"
+            android:strokeColor="#000000"
+            android:strokeWidth="7.6"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <!-- Bottom-left rounded inner box -->
+        <path
+            android:pathData="M28.5,58 H42.5 C46.64,58 50,61.36 50,65.5 V79.5 C50,83.64 46.64,87 42.5,87 H28.5 C24.36,87 21,83.64 21,79.5 V65.5 C21,61.36 24.36,58 28.5,58 Z"
+            android:strokeColor="#000000"
+            android:strokeWidth="7.6"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <!-- Top-right diagonal expand arrow -->
+        <path
+            android:pathData="M56.0,52.0 L73.8,34.2 M61.5,34.0 H74.2 V46.7"
+            android:strokeColor="#000000"
+            android:strokeWidth="7.6"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <!-- Peeking Android head antennae -->
+        <path
+            android:pathData="M32.3,77.4 L30.3,74.2 M38.7,77.4 L40.7,74.2"
+            android:strokeColor="#000000"
+            android:strokeWidth="1.9"
+            android:strokeLineCap="round" />
+        <!-- Peeking Android head dome with eye cutouts -->
+        <path
+            android:fillColor="#000000"
+            android:fillType="evenOdd"
+            android:pathData="M27.4,83.6 A8.1,7.6 0,0 1,43.6 83.6 Z M32.6,80.3 m-1.25,0 a1.25,1.25 0,1 0,2.5 0 a1.25,1.25 0,1 0,-2.5 0 M38.4,80.3 m-1.25,0 a1.25,1.25 0,1 0,2.5 0 a1.25,1.25 0,1 0,-2.5 0" />
+    </group>
 </vector>

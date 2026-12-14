@@ -3431,7 +3431,8 @@ final class TileGrid extends ViewGroup {
             }
             boolean isBrightness = source instanceof Oos15UnifiedGrid.StockSliderSource
                     && source.id().endsWith("/brightness");
-            float eff = (brightnessMirrorActive && !isBrightness) ? 0f : (glassBlurFraction * lastRowAlpha);
+            // Do NOT multiply by lastRowAlpha again (verticalContent already fades transitionAlpha natively!)
+            float eff = (brightnessMirrorActive && !isBrightness) ? 0f : glassBlurFraction;
             glassBackdrop.setLiveBlurFraction(eff);
         }
 

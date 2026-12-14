@@ -10,31 +10,42 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -47,12 +58,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -61,19 +77,28 @@ import immo.controlcentre.PanelSettings
 import immo.launcher.LauncherSettings
 import immo.onboarding.OnboardingActivity
 import immo.onboarding.OnboardingPreferences
-import immo.yamada.LockeryApplication
-import immo.yamada.R
-import immo.yamada.WidgetActivity
-import immo.yamada.WidgetSettings
+import astro.resize.LockeryApplication
+import astro.resize.R
+import astro.resize.WidgetActivity
+import astro.resize.WidgetSettings
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.IconButton
 import io.github.suqi8.coui.kmp.basic.Slider
+import io.github.suqi8.coui.kmp.basic.BasicComponent
+import io.github.suqi8.coui.kmp.basic.CancelButton
+import io.github.suqi8.coui.kmp.basic.DropdownImpl
+import io.github.suqi8.coui.kmp.basic.InputField
+import io.github.suqi8.coui.kmp.basic.ListPopupColumn
+import io.github.suqi8.coui.kmp.basic.PopupPositionProvider
+import io.github.suqi8.coui.kmp.basic.SearchBar
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.layout.DialogButtonBar
 import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
 import io.github.suqi8.coui.kmp.squircle.SquircleShape
 import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.suqi8.coui.kmp.theme.LocalDismissState
 import io.github.suqi8.coui.kmp.window.WindowDialog
+import io.github.suqi8.coui.kmp.window.WindowListPopup
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -84,7 +109,7 @@ import kotlin.math.roundToInt
 private val settingsWrites = Dispatchers.IO.limitedParallelism(1)
 
 open class CustomizerActivity : ComponentActivity() {
-    private enum class Page { HOME, GRID, GRID_APPEARANCE, LIQUID_GLASS, LAUNCHER, DISPLAY_THEME }
+    private enum class Page { HOME, GRID, GRID_APPEARANCE, LIQUID_GLASS, LIQUID_GLASS_TUNING, NOTIFICATIONS, LAUNCHER, DISPLAY_THEME, APP_SETTINGS, DEVICE_DETAILS, SOFTWARE_UPDATE }
     private enum class Export(val title: Int, val incomplete: Int, val failed: Int) {
         REPORT(R.string.report_export, R.string.report_logs_unavailable, R.string.report_failed),
         APKS(R.string.apks_export, R.string.apks_incomplete, R.string.apks_failed),
@@ -104,6 +129,13 @@ open class CustomizerActivity : ComponentActivity() {
             R.string.restart_wallpapers,
             R.string.restart_wallpapers_help,
             "/system/bin/am force-stop --user current ${WidgetSettings.EDITOR}",
+        ),
+        ALL_SCOPES(
+            R.string.feature_restart_all_scope_title,
+            R.string.feature_restart_all_scope_confirm_summary,
+            "/system/bin/am force-stop --user current ${LauncherSettings.PACKAGE}; " +
+                "/system/bin/am force-stop --user current ${WidgetSettings.EDITOR}; " +
+                "pid=\$(/system/bin/pidof -s ${WidgetSettings.SYSTEM_UI}) && kill -TERM \"\$pid\"",
         ),
     }
 
@@ -190,7 +222,7 @@ open class CustomizerActivity : ComponentActivity() {
     }
 
     private fun openWidgetLink(intent: Intent?) {
-        if (intent?.action == "immo.yamada.action.EDIT_WIDGETS") openWidgetEditor()
+        if (intent?.action == "astro.resize.action.EDIT_WIDGETS") openWidgetEditor()
     }
 
     private fun openWidgetEditor() = startActivity(Intent(this, WidgetActivity::class.java))
@@ -248,6 +280,8 @@ open class CustomizerActivity : ComponentActivity() {
                     toast(R.string.restart_failed)
                 } else if (wallpapers != null) {
                     startActivity(wallpapers)
+                } else if (target == Restart.ALL_SCOPES) {
+                    toast(R.string.feature_restart_scope_done)
                 } else if (target == Restart.LAUNCHER) {
                     toast(R.string.restart_launcher_started)
                 } else {
@@ -310,17 +344,42 @@ open class CustomizerActivity : ComponentActivity() {
         val connected by moduleConnection.collectAsState()
         val back = stringResource(R.string.customizer_back)
         if (page == Page.HOME) {
-            YamadaDashboard(colors, appearance, active) { tab, dockSpace, selectTab ->
+            var moduleSearchVisible by rememberSaveable { mutableStateOf(false) }
+            var moduleSearchQuery by rememberSaveable { mutableStateOf("") }
+            var showRestartAllConfirm by rememberSaveable { mutableStateOf(false) }
+            YamadaDashboard(
+                colors = colors,
+                appearance = appearance,
+                active = active,
+                onModuleSearchClick = {
+                    moduleSearchVisible = !moduleSearchVisible
+                    if (!moduleSearchVisible) moduleSearchQuery = ""
+                },
+            ) { tab, dockSpace, selectTab ->
                 SettingsPage(
                     colors,
                     stringResource(tab.label),
                     back,
                     onBack = null,
-                    expandedTitle = tab != DashboardTab.HOME,
+                    expandedTitle = true,
                     bottomOverlay = dockSpace,
-                    headerEffect = if (tab == DashboardTab.HOME) SettingsHeaderEffect.NONE else SettingsHeaderEffect.FROSTED,
+                    headerEffect = SettingsHeaderEffect.FROSTED,
                     flowingGlow = tab == DashboardTab.MODULES && appearance.featuresBackgroundGlow,
                     toolbarActions = {
+                        if (tab == DashboardTab.MODULES) {
+                            IconButton(
+                                onClick = { showRestartAllConfirm = true },
+                                enabled = restarting == null && exporting == null,
+                                material = true,
+                            ) {
+                                Icon(
+                                    painterResource(R.drawable.ic_refresh_restart),
+                                    contentDescription = stringResource(R.string.feature_restart_all_scope_title),
+                                    modifier = Modifier.size(21.dp),
+                                    tint = colors.primary,
+                                )
+                            }
+                        }
                         if (!appearance.bottomBarMode.visible) {
                             Row(
                                 Modifier
@@ -353,11 +412,37 @@ open class CustomizerActivity : ComponentActivity() {
                     },
                 ) {
                     when (tab) {
-                        DashboardTab.HOME -> HomeContent(colors, connected)
-                        DashboardTab.MODULES -> ModulesContent(colors, appearance, connected, openPage)
-                        DashboardTab.SETTINGS -> SettingsTabContent(colors, appearance, connected, openPage)
+                        DashboardTab.HOME -> HomeContent(colors, connected, openPage)
+                        DashboardTab.MODULES -> ModulesContent(
+                            colors = colors,
+                            appearance = appearance,
+                            connected = connected,
+                            searchVisible = moduleSearchVisible,
+                            searchQuery = moduleSearchQuery,
+                            onSearchQueryChange = { moduleSearchQuery = it },
+                            onCloseSearch = {
+                                moduleSearchVisible = false
+                                moduleSearchQuery = ""
+                            },
+                            openPage = openPage,
+                        )
+                        DashboardTab.ABOUT -> AboutTabContent(colors, openPage)
                     }
                 }
+            }
+            WindowDialog(
+                show = showRestartAllConfirm,
+                title = stringResource(R.string.feature_restart_all_scope_confirm_title),
+                summary = stringResource(R.string.feature_restart_all_scope_confirm_summary),
+                onDismissRequest = { showRestartAllConfirm = false },
+            ) {
+                DialogButtonBar(
+                    negative = DialogButtonBarAction(stringResource(android.R.string.cancel)) { showRestartAllConfirm = false },
+                    positive = DialogButtonBarAction(stringResource(R.string.restart_confirm), recommended = true) {
+                        showRestartAllConfirm = false
+                        restart(Restart.ALL_SCOPES)
+                    },
+                )
             }
             return
         }
@@ -366,12 +451,18 @@ open class CustomizerActivity : ComponentActivity() {
             Page.HOME -> R.string.customizer_home
             Page.GRID -> R.string.control_centre
             Page.GRID_APPEARANCE -> R.string.grid_appearance
-            Page.LIQUID_GLASS -> R.string.oshin_sysui_glass_title
+            Page.LIQUID_GLASS -> R.string.glass_page_title
+            Page.LIQUID_GLASS_TUNING -> R.string.liquid_glass_settings_entry
+            Page.NOTIFICATIONS -> R.string.notifications_module_title
             Page.LAUNCHER -> R.string.launcher_title
             Page.DISPLAY_THEME -> R.string.setting_display_theme
+            Page.APP_SETTINGS -> R.string.customizer_settings
+            Page.DEVICE_DETAILS -> R.string.home_device_details
+            Page.SOFTWARE_UPDATE -> R.string.about_software_update
         })
         var glassState by remember { mutableStateOf(PanelSettings.liquidGlass(this@CustomizerActivity)) }
         var bgBlurState by remember { mutableStateOf(PanelSettings.backgroundBlur(this@CustomizerActivity)) }
+        var notifStackState by remember { mutableStateOf(PanelSettings.notifStack(this@CustomizerActivity)) }
         var launcherState by remember { mutableStateOf(LauncherSettings.read(this@CustomizerActivity)) }
         var showPresetDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -383,6 +474,11 @@ open class CustomizerActivity : ComponentActivity() {
         fun commitBgBlur(requested: PanelSettings.BackgroundBlur) {
             saveSetting({ PanelSettings.setBackgroundBlur(applicationContext, requested) }) {
                 if (bgBlurState == requested) bgBlurState = PanelSettings.backgroundBlur(applicationContext)
+            }
+        }
+        fun commitNotifStack(requested: PanelSettings.NotifStack) {
+            saveSetting({ PanelSettings.setNotifStack(applicationContext, requested) }) {
+                if (notifStackState == requested) notifStackState = PanelSettings.notifStack(applicationContext)
             }
         }
         fun commitLauncher(requested: LauncherSettings.Config) {
@@ -397,14 +493,54 @@ open class CustomizerActivity : ComponentActivity() {
             backLabel = back,
             onBack = onBack,
             toolbarActions = {
-                if (page == Page.LIQUID_GLASS || page == Page.LAUNCHER) {
-                    IconButton(onClick = { showPresetDialog = true }, material = true) {
-                        Icon(
-                            painterResource(R.drawable.ic_sparkle_presets),
-                            contentDescription = stringResource(R.string.oshin_presets_title),
-                            modifier = Modifier.size(21.dp),
-                            tint = colors.primary,
-                        )
+                if (page == Page.LIQUID_GLASS || page == Page.LIQUID_GLASS_TUNING || page == Page.NOTIFICATIONS || page == Page.LAUNCHER || page == Page.GRID) {
+                    if (page == Page.LAUNCHER) {
+                        val presetIds = remember {
+                            listOf(
+                                PanelSettings.LiquidGlass.STYLE_COUI_GLASS,
+                                PanelSettings.LiquidGlass.STYLE_EDGE_LIGHTING,
+                                PanelSettings.LiquidGlass.STYLE_LIQUID,
+                                PanelSettings.LiquidGlass.STYLE_REFRACTION,
+                                PanelSettings.LiquidGlass.STYLE_SOFT_LIGHT,
+                                PanelSettings.LiquidGlass.STYLE_CLEAR,
+                                PanelSettings.LiquidGlass.STYLE_FROSTED,
+                            )
+                        }
+                        val presetLabels = presetIds.map { glassStyleLabel(it) }
+                        Box {
+                            IconButton(onClick = { showPresetDialog = true }, material = true) {
+                                Icon(
+                                    painterResource(R.drawable.ic_sparkle_presets),
+                                    contentDescription = stringResource(R.string.oshin_presets_title),
+                                    modifier = Modifier.size(21.dp),
+                                    tint = colors.primary,
+                                )
+                            }
+                            WindowListPopup(
+                                show = showPresetDialog,
+                                alignment = PopupPositionProvider.Align.TopEnd,
+                                onDismissRequest = { showPresetDialog = false },
+                            ) {
+                                val dismissState = LocalDismissState.current
+                                ListPopupColumn {
+                                    presetIds.forEachIndexed { idx, styleId ->
+                                        DropdownImpl(
+                                            text = presetLabels[idx],
+                                            optionSize = presetIds.size,
+                                            isSelected = launcherState.glassStyle() == styleId,
+                                            index = idx,
+                                            onSelectedIndexChange = {
+                                                showPresetDialog = false
+                                                dismissState?.invoke()
+                                                val next = launcherState.withGlassStylePreset(styleId).withGlassEnabled(true)
+                                                launcherState = next
+                                                commitLauncher(next)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                     IconButton(
                         onClick = {
@@ -428,10 +564,28 @@ open class CustomizerActivity : ComponentActivity() {
         ) {
             when (page) {
                 Page.HOME -> Unit
-                Page.GRID -> ControlCentrePageContent(colors, active, connected, openPage)
+                Page.GRID -> ControlCentrePageContent(
+                    colors = colors,
+                    connected = connected,
+                    glass = glassState,
+                    bgBlur = bgBlurState,
+                    onGlassChange = { glassState = it },
+                    onGlassCommit = { commitGlass(glassState) },
+                    onGlassImmediate = { next ->
+                        glassState = next
+                        commitGlass(next)
+                    },
+                    onBgBlurChange = { bgBlurState = it },
+                    onBgBlurCommit = { commitBgBlur(bgBlurState) },
+                    onBgBlurImmediate = { next ->
+                        bgBlurState = next
+                        commitBgBlur(next)
+                    },
+                    openPage = openPage,
+                )
                 Page.GRID_APPEARANCE -> GridAppearance(colors)
                 Page.LIQUID_GLASS -> {
-                    LiquidGlassSettingsContent(
+                    GlassMainSettingsContent(
                         colors = colors,
                         glass = glassState,
                         bgBlur = bgBlurState,
@@ -441,26 +595,57 @@ open class CustomizerActivity : ComponentActivity() {
                             glassState = next
                             commitGlass(next)
                         },
-                        onBgBlurChange = { bgBlurState = it },
-                        onBgBlurCommit = { commitBgBlur(bgBlurState) },
-                        onBgBlurImmediate = { next ->
-                            bgBlurState = next
-                            commitBgBlur(next)
+                        onOpenLiquidGlassSettings = { openPage(Page.LIQUID_GLASS_TUNING) },
+                        onOpenLauncher = { openPage(Page.LAUNCHER) },
+                        onOpenControlCentreCorners = { openPage(Page.GRID_APPEARANCE) },
+                        onOpenNotifications = { openPage(Page.NOTIFICATIONS) },
+                        onReset = {
+                            val previous = glassState
+                            val defaults = PanelSettings.defaultLiquidGlass()
+                            glassState = defaults
+                            saveSetting({ PanelSettings.resetLiquidGlass(applicationContext) }) {
+                                if (glassState == defaults) glassState = previous
+                            }
+                        },
+                    )
+                }
+                Page.LIQUID_GLASS_TUNING -> {
+                    LiquidGlassSubPageContent(
+                        colors = colors,
+                        glass = glassState,
+                        bgBlur = bgBlurState,
+                        onChange = { glassState = it },
+                        onCommit = { commitGlass(glassState) },
+                        onImmediate = { next ->
+                            glassState = next
+                            commitGlass(next)
                         },
                         onReset = {
                             val previous = glassState
-                            val prevBg = bgBlurState
-                            val defaults = PanelSettings.defaultLiquidGlass()
-                            val defaultBg = PanelSettings.defaultBackgroundBlur()
+                            val defaults = PanelSettings.defaultLiquidGlass().withEnabled(true).withStylePreset(glassState.style())
                             glassState = defaults
-                            bgBlurState = defaultBg
-                            saveSetting({
-                                PanelSettings.resetLiquidGlass(applicationContext) &&
-                                    PanelSettings.resetBackgroundBlur(applicationContext)
-                            }) {
-                                if (glassState == defaults) glassState = previous
-                                if (bgBlurState == defaultBg) bgBlurState = prevBg
-                            }
+                            commitGlass(defaults)
+                            if (previous == defaults) glassState = defaults
+                        },
+                    )
+                }
+                Page.NOTIFICATIONS -> {
+                    NotificationsAndSystemUiContent(
+                        colors = colors,
+                        glass = glassState,
+                        bgBlur = bgBlurState,
+                        notifStack = notifStackState,
+                        onChange = { glassState = it },
+                        onCommit = { commitGlass(glassState) },
+                        onImmediate = { next ->
+                            glassState = next
+                            commitGlass(next)
+                        },
+                        onNotifStackChange = { notifStackState = it },
+                        onNotifStackCommit = { commitNotifStack(notifStackState) },
+                        onNotifStackImmediate = { next ->
+                            notifStackState = next
+                            commitNotifStack(next)
                         },
                     )
                 }
@@ -492,65 +677,45 @@ open class CustomizerActivity : ComponentActivity() {
                         onUpdate = { transform -> AppAppearance.update(applicationContext, transform) },
                     )
                 }
-            }
-        }
-
-        if (page == Page.LIQUID_GLASS || page == Page.LAUNCHER) {
-            WindowDialog(
-                show = showPresetDialog,
-                title = stringResource(R.string.oshin_presets_title),
-                summary = stringResource(R.string.oshin_presets_summary),
-                onDismissRequest = { showPresetDialog = false },
-            ) {
-                Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        PanelSettings.LiquidGlass.STYLE_SOFT_LIGHT,
-                        PanelSettings.LiquidGlass.STYLE_REFRACTION,
-                        PanelSettings.LiquidGlass.STYLE_LIQUID,
-                        PanelSettings.LiquidGlass.STYLE_CLEAR,
-                        PanelSettings.LiquidGlass.STYLE_FROSTED,
-                    ).forEach { styleId ->
-                        val selected = if (page == Page.LIQUID_GLASS) {
-                            glassState.style() == styleId
-                        } else {
-                            launcherState.glassStyle() == styleId
-                        }
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (selected) colors.accent.copy(alpha = 0.14f) else Color.Transparent)
-                                .clickable {
-                                    showPresetDialog = false
-                                    if (page == Page.LIQUID_GLASS) {
-                                        val next = glassState.withStylePreset(styleId).withEnabled(true)
-                                        glassState = next
-                                        commitGlass(next)
-                                    } else {
-                                        val next = launcherState.withGlassStylePreset(styleId).withGlassEnabled(true)
-                                        launcherState = next
-                                        commitLauncher(next)
-                                    }
-                                }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = glassStyleLabel(styleId),
-                                color = if (selected) colors.accent else colors.primary,
-                                fontSize = 15.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            )
-                            Box(
-                                Modifier.size(18.dp).clip(CircleShape).border(
-                                    width = if (selected) 5.dp else 1.5.dp,
-                                    color = if (selected) colors.accent else colors.secondary,
-                                    shape = CircleShape,
-                                ),
-                            )
+                Page.APP_SETTINGS -> {
+                    SettingsTabContent(colors, appearance, openPage)
+                }
+                Page.DEVICE_DETAILS -> {
+                    DeviceDetailsPageContent(colors)
+                }
+                Page.SOFTWARE_UPDATE -> {
+                    val updateState by SoftwareUpdateManager.state.collectAsState()
+                    LaunchedEffect(Unit) {
+                        if (updateState.checkStatus is UpdateCheckStatus.Idle) {
+                            SoftwareUpdateManager.checkForUpdates(applicationContext, version, silent = false)
                         }
                     }
+                    SoftwareUpdatePageContent(
+                        colors = colors,
+                        installedVersion = version,
+                        state = updateState,
+                        onCheckUpdates = {
+                            lifecycleScope.launch {
+                                SoftwareUpdateManager.checkForUpdates(applicationContext, version, silent = false)
+                            }
+                        },
+                        onDownloadAndInstall = { release ->
+                            lifecycleScope.launch {
+                                val file = SoftwareUpdateManager.downloadUpdate(applicationContext, release)
+                                if (file != null) {
+                                    if (!SoftwareUpdateManager.installApk(this@CustomizerActivity, file)) {
+                                        toast(R.string.update_install_permission_hint)
+                                    }
+                                }
+                            }
+                        },
+                        onInstallReadyApk = { file ->
+                            if (!SoftwareUpdateManager.installApk(this@CustomizerActivity, file)) {
+                                toast(R.string.update_install_permission_hint)
+                            }
+                        },
+                        onOpenReleaseUrl = ::openDashboardLink,
+                    )
                 }
             }
         }
@@ -559,15 +724,35 @@ open class CustomizerActivity : ComponentActivity() {
     @Composable
     private fun ControlCentrePageContent(
         colors: SettingsColors,
-        active: Boolean,
         connected: Boolean,
+        glass: PanelSettings.LiquidGlass,
+        bgBlur: PanelSettings.BackgroundBlur,
+        onGlassChange: (PanelSettings.LiquidGlass) -> Unit,
+        onGlassCommit: () -> Unit,
+        onGlassImmediate: (PanelSettings.LiquidGlass) -> Unit,
+        onBgBlurChange: (PanelSettings.BackgroundBlur) -> Unit,
+        onBgBlurCommit: () -> Unit,
+        onBgBlurImmediate: (PanelSettings.BackgroundBlur) -> Unit,
         openPage: (Page) -> Unit,
     ) {
         var cascade by rememberSaveable { mutableIntStateOf(PanelSettings.configuredCascade(this@CustomizerActivity)) }
         var wideFolders by rememberSaveable { mutableStateOf(PanelSettings.configuredWideFolders(this@CustomizerActivity)) }
+        var extras by remember { mutableStateOf(PanelSettings.extras(this@CustomizerActivity)) }
+
+        fun saveExtras(next: PanelSettings.Extras) {
+            val previous = extras
+            extras = next
+            saveSetting({ PanelSettings.setExtras(applicationContext, next) }) {
+                if (extras == next) extras = previous
+            }
+        }
+
+        // BLOCK 1: Master Control Centre Grid Switch
         SettingsGroup(colors) {
             SettingsToggle(
-                stringResource(R.string.enable_grid), stringResource(R.string.enable_grid_help), gridEnabled,
+                stringResource(R.string.enable_grid),
+                stringResource(R.string.enable_grid_help),
+                gridEnabled,
             ) { checked ->
                 gridEnabled = checked
                 saveSetting({ PanelSettings.setConfigured(applicationContext, checked) }) {
@@ -575,33 +760,38 @@ open class CustomizerActivity : ComponentActivity() {
                 }
             }
         }
-        val glassPreview = remember(active) { PanelSettings.liquidGlass(this@CustomizerActivity) }
-        val glassValue = if (!glassPreview.enabled()) {
-            stringResource(R.string.liquid_glass_off)
-        } else {
-            glassStyleLabel(glassPreview.style())
-        }
-        SettingsGroup(colors) {
-            SettingsRow(colors, stringResource(R.string.liquid_glass),
-                stringResource(R.string.liquid_glass_help),
-                value = glassValue,
-                onClick = { openPage(Page.LIQUID_GLASS) })
-            SettingsDivider(colors)
-            SettingsRow(colors, stringResource(R.string.grid_appearance),
+
+        // BLOCK 2: Layout, Corners & Animation
+        SettingsGroup(colors, stringResource(R.string.cc_block_layout)) {
+            SettingsRow(
+                colors,
+                stringResource(R.string.grid_appearance),
                 stringResource(R.string.grid_appearance_help),
-                onClick = { openPage(Page.GRID_APPEARANCE) })
+                onClick = { openPage(Page.GRID_APPEARANCE) },
+            )
             SettingsDivider(colors)
-            SettingsToggle(stringResource(R.string.grid_wide_folders),
-                stringResource(R.string.grid_wide_folders_help), wideFolders) { checked ->
+            SettingsToggle(
+                stringResource(R.string.oshin_cc_circular_tiles),
+                stringResource(R.string.oshin_cc_circular_tiles_help),
+                glass.circularTiles(),
+            ) { onGlassImmediate(glass.withCircularTiles(it)) }
+            SettingsDivider(colors)
+            SettingsToggle(
+                stringResource(R.string.grid_wide_folders),
+                stringResource(R.string.grid_wide_folders_help),
+                wideFolders,
+            ) { checked ->
                 wideFolders = checked
                 saveSetting({ PanelSettings.setWideFolders(applicationContext, checked) }) {
                     if (wideFolders == checked) wideFolders = PanelSettings.configuredWideFolders(applicationContext)
                 }
             }
-        }
-        SettingsGroup(colors) {
-            SettingsRow(colors, stringResource(R.string.grid_opening_cascade),
-                stringResource(R.string.grid_opening_cascade_value, cascade))
+            SettingsDivider(colors)
+            SettingsRow(
+                colors,
+                stringResource(R.string.grid_opening_cascade),
+                stringResource(R.string.grid_opening_cascade_value, cascade),
+            )
             Slider(
                 value = cascade.toFloat(),
                 onValueChange = { cascade = it.roundToInt() },
@@ -615,51 +805,102 @@ open class CustomizerActivity : ComponentActivity() {
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
             )
         }
-        var bgBlur by remember { mutableStateOf(PanelSettings.backgroundBlur(this@CustomizerActivity)) }
-        fun commitBgBlur(next: PanelSettings.BackgroundBlur) {
-            val previous = bgBlur
-            bgBlur = next
-            saveSetting({ PanelSettings.setBackgroundBlur(applicationContext, next) }) {
-                if (bgBlur == next) bgBlur = previous
+
+        // BLOCK 3: Tile Readability, Tint & Media
+        SettingsGroup(colors, stringResource(R.string.cc_block_readability)) {
+            SettingsToggle(
+                stringResource(R.string.oshin_cc_black_ink),
+                stringResource(R.string.oshin_cc_black_ink_help),
+                glass.blackIconsAndFont(),
+            ) { onGlassImmediate(glass.withBlackIconsAndFont(it)) }
+            SettingsDivider(colors)
+            SettingsToggle(
+                stringResource(R.string.oshin_cc_auto_darken),
+                stringResource(R.string.oshin_cc_auto_darken_help),
+                glass.autoDarkenLightBg(),
+            ) { onGlassImmediate(glass.withAutoDarkenLightBg(it)) }
+            if (glass.autoDarkenLightBg()) {
+                SettingsDivider(colors)
+                SettingsRow(
+                    colors,
+                    stringResource(R.string.oshin_cc_darken_strength),
+                    stringResource(R.string.oshin_cc_darken_strength_help),
+                    value = stringResource(R.string.grid_scale_percent, glass.darkenStrengthPercent()),
+                )
+                Slider(
+                    value = glass.darkenStrengthPercent().toFloat(),
+                    valueRange = 0f..100f,
+                    onValueChange = { onGlassChange(glass.withDarkenStrengthPercent(it.roundToInt())) },
+                    onValueChangeFinished = onGlassCommit,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
+                )
             }
+            SettingsDivider(colors)
+            SettingsRow(
+                colors,
+                stringResource(R.string.oshin_cc_active_tint_opacity),
+                stringResource(R.string.oshin_cc_active_tint_opacity_help),
+                value = stringResource(R.string.grid_scale_percent, glass.activeTintOpacityPercent()),
+            )
+            Slider(
+                value = glass.activeTintOpacityPercent().toFloat(),
+                valueRange = 0f..100f,
+                onValueChange = { onGlassChange(glass.withActiveTintOpacityPercent(it.roundToInt())) },
+                onValueChangeFinished = onGlassCommit,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
+            )
+            SettingsDivider(colors)
+            SettingsToggle(
+                stringResource(R.string.liquid_glass_big_media_art),
+                stringResource(R.string.liquid_glass_big_media_art_help),
+                glass.bigMediaArt(),
+            ) { onGlassImmediate(glass.withBigMediaArt(it)) }
+            SettingsDivider(colors)
+            SettingsToggle(
+                stringResource(R.string.oshin_cc_secondary_panels),
+                stringResource(R.string.oshin_cc_secondary_panels_help),
+                glass.secondaryPanels(),
+            ) { onGlassImmediate(glass.withSecondaryPanels(it)) }
         }
+
+        // BLOCK 4: Background Blur & Dim (ONLY here — synced with Notification Panel, zero duplicates!)
         SettingsGroup(colors, stringResource(R.string.cc_bg_blur_group)) {
             SettingsToggle(
                 stringResource(R.string.cc_bg_blur_enable),
-                stringResource(R.string.cc_bg_blur_enable_help),
+                stringResource(R.string.oshin_bg_sync_help),
                 bgBlur.enabled(),
-            ) { commitBgBlur(bgBlur.withEnabled(it)) }
+            ) { onBgBlurImmediate(bgBlur.withEnabled(it)) }
             if (bgBlur.enabled()) {
                 SettingsDivider(colors)
-                SettingsRow(colors, stringResource(R.string.cc_bg_blur_intensity),
-                    value = stringResource(R.string.grid_scale_percent, bgBlur.blurPercent()))
+                SettingsRow(
+                    colors,
+                    stringResource(R.string.cc_bg_blur_intensity),
+                    value = stringResource(R.string.grid_scale_percent, bgBlur.blurPercent()),
+                )
                 Slider(
                     value = bgBlur.blurPercent().toFloat(),
                     valueRange = 0f..200f,
-                    onValueChange = { bgBlur = bgBlur.withBlurPercent(it.roundToInt()) },
-                    onValueChangeFinished = { commitBgBlur(bgBlur) },
+                    onValueChange = { onBgBlurChange(bgBlur.withBlurPercent(it.roundToInt())) },
+                    onValueChangeFinished = onBgBlurCommit,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
                 )
                 SettingsDivider(colors)
-                SettingsRow(colors, stringResource(R.string.cc_bg_scrim_opacity),
-                    value = stringResource(R.string.grid_scale_percent, bgBlur.scrimOpacityPercent()))
+                SettingsRow(
+                    colors,
+                    stringResource(R.string.cc_bg_scrim_opacity),
+                    value = stringResource(R.string.grid_scale_percent, bgBlur.scrimOpacityPercent()),
+                )
                 Slider(
                     value = bgBlur.scrimOpacityPercent().toFloat(),
                     valueRange = 0f..150f,
-                    onValueChange = { bgBlur = bgBlur.withScrimOpacityPercent(it.roundToInt()) },
-                    onValueChangeFinished = { commitBgBlur(bgBlur) },
+                    onValueChange = { onBgBlurChange(bgBlur.withScrimOpacityPercent(it.roundToInt())) },
+                    onValueChangeFinished = onBgBlurCommit,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
                 )
             }
         }
-        var extras by remember { mutableStateOf(PanelSettings.extras(this@CustomizerActivity)) }
-        fun saveExtras(next: PanelSettings.Extras) {
-            val previous = extras
-            extras = next
-            saveSetting({ PanelSettings.setExtras(applicationContext, next) }) {
-                if (extras == next) extras = previous
-            }
-        }
+
+        // BLOCK 5: Header, Sliders & Chrome Extras
         SettingsGroup(colors, stringResource(R.string.cc_extras_group)) {
             SettingsToggle(
                 stringResource(R.string.cc_slider_percentage),
@@ -697,6 +938,8 @@ open class CustomizerActivity : ComponentActivity() {
                 extras.hideMoreBtn(),
             ) { saveExtras(extras.withHideMoreBtn(it)) }
         }
+
+        // BLOCK 6: Usage Tips
         SettingsGroup(colors, stringResource(R.string.customizer_usage)) {
             SettingsRow(colors, stringResource(R.string.grid_edit_title), stringResource(R.string.grid_edit_help))
             SettingsDivider(colors)
@@ -709,16 +952,270 @@ open class CustomizerActivity : ComponentActivity() {
     }
 
     @Composable
+    private fun AboutTabContent(
+        colors: SettingsColors,
+        openPage: (Page) -> Unit,
+    ) {
+        var showAgreements by rememberSaveable { mutableStateOf(false) }
+
+        // Exact 1000041694.jpg About Hero Card
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(SquircleShape(colors.cardCorner))
+                .background(colors.card)
+                .padding(horizontal = 20.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(74.dp)
+                    .clip(SquircleShape(20.dp))
+                    .background(Color(0xFFF3F4F8))
+                    .border(1.dp, colors.divider, SquircleShape(20.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.ic_astroresize_background),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(74.dp),
+                )
+                Image(
+                    painter = painterResource(R.drawable.ic_astroresize_foreground),
+                    contentDescription = stringResource(R.string.customizer_name),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(68.dp),
+                )
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = stringResource(R.string.customizer_name),
+                color = colors.primary,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = stringResource(R.string.home_version_prefix, version),
+                color = colors.secondary,
+                fontSize = 13.sp,
+            )
+            Box(
+                Modifier
+                    .clip(CircleShape)
+                    .background(Color(0xFF28B463))
+                    .padding(horizontal = 12.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.about_badge_release),
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Text(
+                text = stringResource(R.string.about_tagline),
+                color = colors.secondary,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+            )
+        }
+
+        val aboutUpdateState by SoftwareUpdateManager.state.collectAsState()
+        val aboutNewRelease = aboutUpdateState.availableUpdate
+        // Card 1: Software update + Settings (exact 1000041694.jpg!)
+        SettingsGroup(colors) {
+            SettingsRow(
+                colors = colors,
+                title = stringResource(R.string.about_software_update),
+                summary = if (aboutNewRelease != null) stringResource(R.string.update_about_new_summary, aboutNewRelease.versionLabel) else null,
+                value = aboutNewRelease?.versionLabel,
+                onClick = { openPage(Page.SOFTWARE_UPDATE) },
+            )
+            SettingsDivider(colors)
+            SettingsRow(
+                colors = colors,
+                title = stringResource(R.string.customizer_settings),
+                onClick = { openPage(Page.APP_SETTINGS) },
+            )
+        }
+
+        // Card 2: Author + Agreements and references + GitHub repository (NO Contributors, NO duplicates!)
+        SettingsGroup(colors) {
+            AboutIconRow(
+                colors = colors,
+                title = "Ashjad (AMaker444)",
+                summary = stringResource(R.string.about_author_role),
+                leading = {
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .clip(SquircleShape(10.dp))
+                            .background(colors.accent.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.ic_astroresize_foreground),
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+                },
+                onClick = { openDashboardLink("https://github.com/AMaker444") },
+            )
+            SettingsDivider(colors)
+            AboutIconRow(
+                colors = colors,
+                title = stringResource(R.string.about_agreements),
+                summary = stringResource(R.string.about_agreements_summary),
+                leading = {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_about_agreements),
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                        tint = colors.primary,
+                    )
+                },
+                onClick = { showAgreements = true },
+            )
+            SettingsDivider(colors)
+            AboutIconRow(
+                colors = colors,
+                title = stringResource(R.string.about_github),
+                summary = stringResource(R.string.about_github_summary),
+                leading = {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_about_github),
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                        tint = colors.primary,
+                    )
+                },
+                onClick = { openDashboardLink("https://github.com/AMaker444/AstroResize") },
+            )
+        }
+
+        // Card 3: Telegram News + Telegram Chat (NO CI build!)
+        SettingsGroup(colors) {
+            AboutIconRow(
+                colors = colors,
+                title = stringResource(R.string.about_telegram_news),
+                summary = stringResource(R.string.about_telegram_news_summary),
+                leading = {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_about_telegram),
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                        tint = colors.primary,
+                    )
+                },
+                onClick = { openDashboardLink("https://t.me/ASTRO_CreationOfMods") },
+            )
+            SettingsDivider(colors)
+            AboutIconRow(
+                colors = colors,
+                title = stringResource(R.string.about_telegram_chat),
+                summary = stringResource(R.string.about_telegram_chat_summary),
+                leading = {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_about_telegram),
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                        tint = colors.primary,
+                    )
+                },
+                onClick = { openDashboardLink("https://t.me/screenshots_com") },
+            )
+        }
+
+        WindowDialog(
+            show = showAgreements,
+            title = stringResource(R.string.about_agreements),
+            summary = stringResource(R.string.about_agreements_dialog_body),
+            onDismissRequest = { showAgreements = false },
+        ) {
+            DialogButtonBar(
+                negative = null,
+                positive = DialogButtonBarAction(stringResource(android.R.string.ok)) { showAgreements = false },
+            )
+        }
+    }
+
+    @Composable
+    private fun AboutIconRow(
+        colors: SettingsColors,
+        title: String,
+        summary: String? = null,
+        leading: @Composable () -> Unit,
+        onClick: () -> Unit,
+    ) {
+        BasicComponent(
+            title = title,
+            summary = summary,
+            onClick = onClick,
+            modifier = Modifier.heightIn(min = 56.dp),
+            startAction = leading,
+            endActions = {
+                Icon(
+                    painter = painterResource(R.drawable.coui_btn_next_normal),
+                    contentDescription = null,
+                    modifier = Modifier.width(12.dp).height(24.dp),
+                    tint = colors.chevron,
+                )
+            },
+        )
+    }
+
+    @Composable
     private fun SettingsTabContent(
         colors: SettingsColors,
         appearance: UiAppearanceState,
-        connected: Boolean,
         openPage: (Page) -> Unit,
     ) {
         var includeLogs by rememberSaveable { mutableStateOf(true) }
-        var showLanguageDialog by rememberSaveable { mutableStateOf(false) }
+        var showClearConfigDialog by rememberSaveable { mutableStateOf(false) }
+        var configBusy by remember { mutableStateOf(false) }
+
+        val exportConfigLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument(ConfigBackup.MIME_TYPE),
+        ) { uri ->
+            if (uri == null || configBusy) return@rememberLauncherForActivityResult
+            configBusy = true
+            lifecycleScope.launch {
+                try {
+                    withContext(Dispatchers.IO) { ConfigBackup.exportToUri(applicationContext, uri) }
+                    toast(R.string.setting_export_config_done)
+                } catch (_: Throwable) {
+                    toast(R.string.setting_export_config_failed)
+                } finally {
+                    configBusy = false
+                }
+            }
+        }
+
+        val importConfigLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+            if (uri == null || configBusy) return@rememberLauncherForActivityResult
+            configBusy = true
+            lifecycleScope.launch {
+                try {
+                    withContext(Dispatchers.IO) { ConfigBackup.importFromUri(applicationContext, uri) }
+                    refreshModules()
+                    toast(R.string.setting_import_config_done)
+                    recreate()
+                } catch (_: Throwable) {
+                    toast(R.string.setting_import_config_failed)
+                } finally {
+                    configBusy = false
+                }
+            }
+        }
         val currentLangTag by AppLocale.selectedTag.collectAsState()
-        val langLabel = AppLocale.displayName(this, currentLangTag)
+        val langOptions = remember(this) { AppLocale.options(this) }
+        val langSelectedIdx = langOptions.indexOfFirst { it.tag == currentLangTag }.coerceAtLeast(0)
 
         SettingsGroup(colors, stringResource(R.string.settings_personalization)) {
             SettingsRow(
@@ -729,12 +1226,19 @@ open class CustomizerActivity : ComponentActivity() {
                 onClick = { openPage(Page.DISPLAY_THEME) },
             )
             SettingsDivider(colors)
-            SettingsRow(
+            CouiDropdownRow(
                 colors = colors,
                 title = stringResource(R.string.setting_app_language),
                 summary = stringResource(R.string.setting_app_language_summary),
-                value = langLabel,
-                onClick = { showLanguageDialog = true },
+                items = langOptions.map { it.nativeName },
+                selectedIndex = langSelectedIdx,
+                onSelectedIndexChange = { idx ->
+                    val chosen = langOptions.getOrNull(idx) ?: return@CouiDropdownRow
+                    if (chosen.tag != currentLangTag) {
+                        AppLocale.setSelectedTag(applicationContext, chosen.tag)
+                        recreate()
+                    }
+                },
             )
         }
 
@@ -757,17 +1261,60 @@ open class CustomizerActivity : ComponentActivity() {
             ) { includeLogs = it }
         }
 
-        RestartSettings(colors)
-
-        SettingsGroup(colors, stringResource(R.string.customizer_about)) {
+        SettingsGroup(colors, stringResource(R.string.section_restore_backup)) {
             SettingsRow(
-                colors, "LSPosed",
-                summary = if (!connected) stringResource(R.string.lsposed_help) else null,
-                value = stringResource(if (connected) R.string.lsposed_connected else R.string.lsposed_disconnected),
+                colors = colors,
+                title = stringResource(R.string.setting_export_config),
+                summary = stringResource(R.string.setting_export_config_summary),
+                enabled = !configBusy,
+                onClick = { exportConfigLauncher.launch(ConfigBackup.defaultFileName()) },
             )
             SettingsDivider(colors)
-            SettingsRow(colors, stringResource(R.string.customizer_version), value = version)
+            SettingsRow(
+                colors = colors,
+                title = stringResource(R.string.setting_import_config),
+                summary = stringResource(R.string.setting_import_config_summary),
+                enabled = !configBusy,
+                onClick = { importConfigLauncher.launch(arrayOf(ConfigBackup.MIME_TYPE, "text/*")) },
+            )
             SettingsDivider(colors)
+            SettingsRow(
+                colors = colors,
+                title = stringResource(R.string.setting_clear_config),
+                summary = stringResource(R.string.setting_clear_config_summary),
+                enabled = !configBusy,
+                onClick = { showClearConfigDialog = true },
+            )
+        }
+
+        WindowDialog(
+            show = showClearConfigDialog,
+            title = stringResource(R.string.setting_clear_config_confirm_title),
+            summary = stringResource(R.string.setting_clear_config_confirm_summary),
+            onDismissRequest = { showClearConfigDialog = false },
+        ) {
+            DialogButtonBar(
+                negative = DialogButtonBarAction(stringResource(android.R.string.cancel)) { showClearConfigDialog = false },
+                positive = DialogButtonBarAction(stringResource(R.string.setting_clear_config_action)) {
+                    showClearConfigDialog = false
+                    if (!configBusy) {
+                        configBusy = true
+                        lifecycleScope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { ConfigBackup.clearAll(applicationContext) }
+                                refreshModules()
+                                toast(R.string.setting_clear_config_done)
+                                recreate()
+                            } finally {
+                                configBusy = false
+                            }
+                        }
+                    }
+                },
+            )
+        }
+
+        SettingsGroup(colors) {
             SettingsRow(
                 colors,
                 stringResource(R.string.onboarding_replay),
@@ -781,50 +1328,33 @@ open class CustomizerActivity : ComponentActivity() {
             )
         }
 
-        WindowDialog(
-            show = showLanguageDialog,
-            title = stringResource(R.string.setting_app_language),
-            summary = stringResource(R.string.setting_app_language_summary),
-            onDismissRequest = { showLanguageDialog = false },
-        ) {
-            Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                AppLocale.options(this@CustomizerActivity).forEach { opt ->
-                    val selected = opt.tag == currentLangTag
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (selected) colors.accent.copy(alpha = 0.14f) else Color.Transparent)
-                            .clickable {
-                                showLanguageDialog = false
-                                if (opt.tag != currentLangTag) {
-                                    AppLocale.setSelectedTag(applicationContext, opt.tag)
-                                    recreate()
-                                }
-                            }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = opt.nativeName,
-                            color = if (selected) colors.accent else colors.primary,
-                            fontSize = 15.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        )
-                        Box(
-                            Modifier
-                                .size(18.dp)
-                                .clip(CircleShape)
-                                .border(
-                                    width = if (selected) 5.dp else 1.5.dp,
-                                    color = if (selected) colors.accent else colors.secondary,
-                                    shape = CircleShape,
-                                ),
-                        )
-                    }
-                }
-            }
+    }
+
+    @Composable
+    private fun DeviceDetailsPageContent(colors: SettingsColors) {
+        val details = remember { SystemInfoHelper.collectDeviceDetails(this) }
+        SettingsGroup(colors, stringResource(R.string.device_details_battery)) {
+            SettingsRow(colors, stringResource(R.string.device_details_level), value = details.batteryLevel)
+            SettingsDivider(colors)
+            SettingsRow(colors, stringResource(R.string.device_details_status), value = details.batteryStatus)
+            SettingsDivider(colors)
+            SettingsRow(colors, stringResource(R.string.device_details_temp), value = details.batteryTemp)
+        }
+        SettingsGroup(colors, stringResource(R.string.device_details_memory_storage)) {
+            SettingsRow(colors, stringResource(R.string.device_details_ram_total), value = details.memoryTotal)
+            SettingsDivider(colors)
+            SettingsRow(colors, stringResource(R.string.device_details_ram_avail), value = details.memoryAvailable)
+            SettingsDivider(colors)
+            SettingsRow(colors, stringResource(R.string.device_details_storage_total), value = details.storageTotal)
+            SettingsDivider(colors)
+            SettingsRow(colors, stringResource(R.string.device_details_storage_avail), value = details.storageAvailable)
+        }
+        SettingsGroup(colors, stringResource(R.string.device_details_display)) {
+            SettingsRow(colors, stringResource(R.string.device_details_resolution), value = details.displayResolution)
+            SettingsDivider(colors)
+            SettingsRow(colors, stringResource(R.string.device_details_density), value = details.displayDensity)
+            SettingsDivider(colors)
+            SettingsRow(colors, stringResource(R.string.device_details_refresh), value = details.displayRefreshRate)
         }
     }
 
@@ -925,62 +1455,237 @@ open class CustomizerActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun HomeContent(colors: SettingsColors, connected: Boolean) {
-        var confirmRestart by rememberSaveable { mutableStateOf(false) }
-        YamadaHero(version)
+    private fun HomeContent(
+        colors: SettingsColors,
+        connected: Boolean,
+        openPage: (Page) -> Unit,
+    ) {
+        val sysInfo = remember { SystemInfoHelper.collectHomeInfo() }
+        val updateState by SoftwareUpdateManager.state.collectAsState()
+        var rootStatus by rememberSaveable { mutableStateOf("Checking…") }
+        LaunchedEffect(Unit) {
+            rootStatus = withContext(Dispatchers.IO) { detectRootStatusBlocking() }
+        }
+        LaunchedEffect(Unit) {
+            SoftwareUpdateManager.checkSilentlyIfNeeded(applicationContext, version)
+        }
+        val lsposedText = remember(connected) {
+            if (connected) {
+                (application as? LockeryApplication)?.xposedStatusSummary()
+                    ?: getString(R.string.lsposed_connected)
+            } else {
+                getString(R.string.lsposed_disconnected)
+            }
+        }
+
+        // Red Flower Artwork Hero Banner (user's custom crimson flower background)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 148.dp)
+                .clip(SquircleShape(26.dp)),
+        ) {
+            Image(
+                painter = painterResource(R.drawable.astro_home_hero),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            0f to Color(0xCC160204),
+                            0.55f to Color(0x8A1E0306),
+                            1f to Color(0x281A0204),
+                        ),
+                    ),
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomStart)
+                    .padding(horizontal = 22.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.customizer_name),
+                    color = Color.White,
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = stringResource(R.string.home_version_prefix, version),
+                    color = Color.White.copy(alpha = 0.92f),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = sysInfo.marketName,
+                    color = Color.White.copy(alpha = 0.88f),
+                    fontSize = 14.sp,
+                )
+            }
+        }
+
+        // Automatic Update Notification Card on Home whenever a newer GitHub release is available
+        AnimatedVisibility(
+            visible = updateState.showHomeBanner,
+            enter = fadeIn(tween(180)) + expandVertically(tween(220)),
+            exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
+        ) {
+            updateState.availableUpdate?.let { rel ->
+                HomeUpdateNotificationCard(
+                    colors = colors,
+                    release = rel,
+                    onOpenUpdatePage = { openPage(Page.SOFTWARE_UPDATE) },
+                    onDismiss = { SoftwareUpdateManager.dismissHomeBanner(applicationContext, rel.tagName) },
+                )
+            }
+        }
+
+        // Exact 1000041692.jpg Side-by-Side Root status & LSPosed status cards
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 96.dp)
+                    .clip(SquircleShape(colors.cardCorner))
+                    .background(colors.card)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.home_root_status),
+                    color = colors.primary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = rootStatus,
+                    color = colors.secondary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 96.dp)
+                    .clip(SquircleShape(colors.cardCorner))
+                    .background(colors.card)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.home_lsposed_status),
+                    color = colors.primary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = lsposedText,
+                    color = colors.secondary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        // Exact 1000041692.jpg System Details Card (Country/Region -> Kernel version)
+        SettingsGroup(colors) {
+            BasicComponent(
+                title = stringResource(R.string.home_country_region),
+                summary = "${sysInfo.countryCode} ${sysInfo.countryName}",
+                endActions = {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.canvas)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(text = sysInfo.countryFlag, fontSize = 18.sp)
+                    }
+                },
+            )
+            SettingsDivider(colors)
+            BasicComponent(
+                title = stringResource(R.string.home_android_api),
+                summary = "Android ${sysInfo.androidVersion} / API ${sysInfo.apiLevel}",
+                endActions = {
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xFF28B463).copy(alpha = 0.16f))
+                            .border(1.dp, Color(0xFF28B463).copy(alpha = 0.55f), CircleShape)
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = sysInfo.androidVersion,
+                            color = Color(0xFF24A058),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                },
+            )
+            SettingsDivider(colors)
+            SettingsRow(colors, stringResource(R.string.home_device_model), sysInfo.deviceModel)
+            SettingsDivider(colors)
+            SettingsRow(colors, stringResource(R.string.home_system_version), sysInfo.systemVersion)
+            SettingsDivider(colors)
+            SettingsRow(colors, stringResource(R.string.home_system_arch), sysInfo.architecture)
+            SettingsDivider(colors)
+            SettingsRow(colors, stringResource(R.string.home_system_fingerprint), sysInfo.fingerprint)
+            SettingsDivider(colors)
+            SettingsRow(colors, stringResource(R.string.home_kernel_version), sysInfo.kernelVersion)
+        }
+
+        // Bottom Device details entry card (exact 1000041692.jpg!)
         SettingsGroup(colors) {
             SettingsRow(
-                colors, "LSPosed",
-                summary = if (!connected) stringResource(R.string.lsposed_help) else null,
-                value = stringResource(if (connected) R.string.lsposed_connected else R.string.lsposed_disconnected),
-            )
-            SettingsDivider(colors)
-            val model = Build.MODEL
-            val device = if (model.startsWith(Build.MANUFACTURER, ignoreCase = true)) model
-                else "${Build.MANUFACTURER} $model"
-            SettingsRow(colors, stringResource(R.string.dashboard_device), value = device)
-            SettingsDivider(colors)
-            SettingsRow(colors, stringResource(R.string.dashboard_developer), value = "Ashjad")
-            SettingsDivider(colors)
-            SettingsRow(
-                colors,
-                stringResource(R.string.dashboard_telegram),
-                value = "ASTRO_CreationOfMods",
-                onClick = { openDashboardLink("https://t.me/ASTRO_CreationOfMods") },
-            )
-            SettingsDivider(colors)
-            SettingsRow(
-                colors,
-                stringResource(R.string.restart_system_ui),
-                summary = stringResource(
-                    if (restarting == Restart.SYSTEM_UI) R.string.restart_in_progress
-                    else R.string.restart_system_ui_help,
-                ),
-                enabled = restarting == null && exporting == null,
-                onClick = { confirmRestart = true },
-            )
-        }
-        WindowDialog(
-            show = confirmRestart,
-            title = stringResource(Restart.SYSTEM_UI.title),
-            summary = stringResource(Restart.SYSTEM_UI.description),
-            onDismissRequest = { confirmRestart = false },
-        ) {
-            DialogButtonBar(
-                negative = DialogButtonBarAction(stringResource(android.R.string.cancel)) { confirmRestart = false },
-                positive = DialogButtonBarAction(stringResource(R.string.restart_confirm)) {
-                    confirmRestart = false
-                    restart(Restart.SYSTEM_UI)
-                },
+                colors = colors,
+                title = stringResource(R.string.home_device_details),
+                summary = stringResource(R.string.home_device_details_summary),
+                onClick = { openPage(Page.DEVICE_DETAILS) },
             )
         }
     }
+
+    private data class ModuleEntry(
+        val title: String,
+        val subtitle: String,
+        val badge: String?,
+        val iconRes: Int,
+        val tint: Color,
+        val settingsIcon: SettingsIcon?,
+        val keywords: String,
+        val onClick: () -> Unit,
+    )
 
     @Composable
     private fun ModulesContent(
         colors: SettingsColors,
         appearance: UiAppearanceState,
         connected: Boolean,
+        searchVisible: Boolean,
+        searchQuery: String,
+        onSearchQueryChange: (String) -> Unit,
+        onCloseSearch: () -> Unit,
         openPage: (Page) -> Unit,
     ) {
         val glass = PanelSettings.liquidGlass(this)
@@ -993,85 +1698,153 @@ open class CustomizerActivity : ComponentActivity() {
             stringResource(R.string.widgets_summary)
         }
 
-        if (appearance.featuresNewStyle) {
+        // Official COUI 2.1.0 SearchBar + InputField + CancelButton (metaball spring + auto keyboard!)
+        AnimatedVisibility(
+            visible = searchVisible,
+            enter = fadeIn(tween(160)) + expandVertically(tween(200)),
+            exit = fadeOut(tween(120)) + shrinkVertically(tween(160)),
+        ) {
+            val keyboardController = LocalSoftwareKeyboardController.current
+            SearchBar(
+                inputField = {
+                    InputField(
+                        query = searchQuery,
+                        onQueryChange = onSearchQueryChange,
+                        onSearch = { keyboardController?.hide() },
+                        expanded = searchVisible,
+                        onExpandedChange = { exp ->
+                            if (!exp) onCloseSearch()
+                        },
+                        label = stringResource(R.string.modules_search_hint),
+                    )
+                },
+                outsideEndAction = {
+                    CancelButton(
+                        text = stringResource(android.R.string.cancel),
+                        onClick = {
+                            keyboardController?.hide()
+                            onCloseSearch()
+                        },
+                    )
+                },
+                expanded = searchVisible,
+                onExpandedChange = { exp ->
+                    if (!exp) onCloseSearch()
+                },
+                insideMargin = DpSize(0.dp, 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+            ) {}
+        }
+
+        val stackCfg = PanelSettings.notifStack(this)
+        val notifBadge = if (stackCfg.enabled()) stringResource(R.string.notif_stack_badge, stackCfg.maxLayers()) else null
+        val allModules = listOf(
+            ModuleEntry(
+                title = stringResource(R.string.control_centre),
+                subtitle = stringResource(R.string.control_centre_summary),
+                badge = if (gridEnabled) stringResource(R.string.status_on) else stringResource(R.string.liquid_glass_off),
+                iconRes = R.drawable.ic_module_controls,
+                tint = colors.accent,
+                settingsIcon = SettingsIcon.GRID,
+                keywords = "control centre qs grid tiles corners slider media brightness blur dim clock extras",
+                onClick = { openPage(Page.GRID) },
+            ),
+            ModuleEntry(
+                title = stringResource(R.string.glass_page_title),
+                subtitle = stringResource(R.string.glass_module_summary),
+                badge = glassBadge,
+                iconRes = R.drawable.ic_customizer_mark,
+                tint = Color(0xFF00B8D4),
+                settingsIcon = null,
+                keywords = "glass liquidglass coui edge lighting rim refraction dispersion low performance blur",
+                onClick = { openPage(Page.LIQUID_GLASS) },
+            ),
+            ModuleEntry(
+                title = stringResource(R.string.notifications_module_title),
+                subtitle = stringResource(R.string.notifications_module_summary),
+                badge = notifBadge,
+                iconRes = R.drawable.ic_cc_bell,
+                tint = Color(0xFFFF8F00),
+                settingsIcon = null,
+                keywords = "notifications stacked group cards heads up grey mask fluid cloud volume panel",
+                onClick = { openPage(Page.NOTIFICATIONS) },
+            ),
+            ModuleEntry(
+                title = stringResource(R.string.launcher_title),
+                subtitle = stringResource(R.string.launcher_summary),
+                badge = launcherBadge,
+                iconRes = R.drawable.ic_tab_home,
+                tint = Color(0xFF24B865),
+                settingsIcon = null,
+                keywords = "launcher dock folder icons desktop cards recents",
+                onClick = { openPage(Page.LAUNCHER) },
+            ),
+            ModuleEntry(
+                title = stringResource(R.string.lock_screen_widgets),
+                subtitle = widgetsDesc,
+                badge = if (widgetCount > 0) widgetCount.toString() else null,
+                iconRes = R.drawable.ic_module_widgets,
+                tint = colors.scheme.purple,
+                settingsIcon = SettingsIcon.WIDGETS,
+                keywords = "lock screen widgets lockery photo collage calendar shortcut",
+                onClick = ::openWidgetEditor,
+            ),
+        )
+
+        val q = searchQuery.trim().lowercase()
+        val visibleModules = if (q.isEmpty()) allModules else allModules.filter {
+            it.title.lowercase().contains(q) || it.subtitle.lowercase().contains(q) || it.keywords.contains(q)
+        }
+
+        if (visibleModules.isEmpty()) {
+            SettingsNote(colors, stringResource(R.string.modules_search_empty))
+        } else if (appearance.featuresNewStyle) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FeatureGridCard(
-                        title = stringResource(R.string.control_centre),
-                        subtitle = stringResource(R.string.control_centre_summary),
-                        badge = if (gridEnabled) stringResource(R.string.status_on) else stringResource(R.string.liquid_glass_off),
-                        iconRes = R.drawable.ic_module_controls,
-                        tint = colors.accent,
-                        colors = colors,
-                        onClick = { openPage(Page.GRID) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    FeatureGridCard(
-                        title = stringResource(R.string.liquid_glass),
-                        subtitle = stringResource(R.string.liquid_glass_card_summary),
-                        badge = glassBadge,
-                        iconRes = R.drawable.ic_customizer_mark,
-                        tint = Color(0xFF00B8D4),
-                        colors = colors,
-                        onClick = { openPage(Page.LIQUID_GLASS) },
-                        modifier = Modifier.weight(1f),
-                    )
+                val pairs = visibleModules.chunked(2)
+                pairs.forEach { rowItems ->
+                    if (rowItems.size == 2) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            rowItems.forEach { item ->
+                                FeatureGridCard(
+                                    title = item.title,
+                                    subtitle = item.subtitle,
+                                    badge = item.badge,
+                                    iconRes = item.iconRes,
+                                    tint = item.tint,
+                                    colors = colors,
+                                    onClick = item.onClick,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    } else {
+                        val item = rowItems[0]
+                        FeatureGridCard(
+                            title = item.title,
+                            subtitle = item.subtitle,
+                            badge = item.badge,
+                            iconRes = item.iconRes,
+                            tint = item.tint,
+                            colors = colors,
+                            onClick = item.onClick,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FeatureGridCard(
-                        title = stringResource(R.string.launcher_title),
-                        subtitle = stringResource(R.string.launcher_summary),
-                        badge = launcherBadge,
-                        iconRes = R.drawable.ic_tab_home,
-                        tint = Color(0xFF24B865),
-                        colors = colors,
-                        onClick = { openPage(Page.LAUNCHER) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    FeatureGridCard(
-                        title = stringResource(R.string.grid_appearance),
-                        subtitle = stringResource(R.string.grid_appearance_help),
-                        badge = null,
-                        iconRes = R.drawable.ic_tab_modules,
-                        tint = Color(0xFFFF8F00),
-                        colors = colors,
-                        onClick = { openPage(Page.GRID_APPEARANCE) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                FeatureGridCard(
-                    title = stringResource(R.string.lock_screen_widgets),
-                    subtitle = widgetsDesc,
-                    badge = if (widgetCount > 0) widgetCount.toString() else null,
-                    iconRes = R.drawable.ic_module_widgets,
-                    tint = colors.scheme.purple,
-                    colors = colors,
-                    onClick = ::openWidgetEditor,
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
         } else {
             SettingsGroup(colors) {
-                SettingsRow(
-                    colors, stringResource(R.string.control_centre), stringResource(R.string.control_centre_summary),
-                    icon = SettingsIcon.GRID, onClick = { openPage(Page.GRID) },
-                )
-                SettingsDivider(colors)
-                SettingsRow(
-                    colors, stringResource(R.string.liquid_glass), stringResource(R.string.liquid_glass_help),
-                    value = glassBadge, onClick = { openPage(Page.LIQUID_GLASS) },
-                )
-                SettingsDivider(colors)
-                SettingsRow(
-                    colors, stringResource(R.string.launcher_title), stringResource(R.string.launcher_summary),
-                    value = launcherBadge, onClick = { openPage(Page.LAUNCHER) },
-                )
-                SettingsDivider(colors)
-                SettingsRow(
-                    colors, stringResource(R.string.lock_screen_widgets),
-                    widgetsDesc,
-                    icon = SettingsIcon.WIDGETS, onClick = ::openWidgetEditor,
-                )
+                visibleModules.forEachIndexed { idx, item ->
+                    if (idx > 0) SettingsDivider(colors)
+                    SettingsRow(
+                        colors = colors,
+                        title = item.title,
+                        summary = item.subtitle,
+                        value = item.badge,
+                        icon = item.settingsIcon,
+                        onClick = item.onClick,
+                    )
+                }
             }
         }
         if (!connected) SettingsNote(colors, stringResource(R.string.lsposed_help))
@@ -1088,12 +1861,14 @@ open class CustomizerActivity : ComponentActivity() {
         onClick: () -> Unit,
         modifier: Modifier = Modifier,
     ) {
+        val interaction = remember { MutableInteractionSource() }
         Column(
             modifier = modifier
+                .couiPressScale(interactionSource = interaction, enabled = true)
                 .height(152.dp)
                 .clip(SquircleShape(colors.cardCorner))
                 .background(colors.card.copy(alpha = if (colors.dark) 0.88f else 0.94f))
-                .clickable(onClick = onClick)
+                .clickable(interactionSource = interaction, indication = null, onClick = onClick)
                 .padding(16.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {

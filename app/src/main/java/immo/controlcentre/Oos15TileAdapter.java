@@ -110,9 +110,7 @@ final class Oos15TileAdapter implements TileSource {
             Object smProvider = null;
             Method smActiveColor = null;
             try {
-                Class<?> smClass = loader.loadClass("com.oplus.systemui.plugins.qs.OplusQSSpecialModeProvider");
-                Object comp = smClass.getField("Companion").get(null);
-                smProvider = comp.getClass().getMethod("getInstance").invoke(comp);
+                Class<?> smClass = Class.forName("com.oplus.systemui.plugins.qs.OplusQSSpecialModeProvider", false, loader);
                 smActiveColor = smClass.getMethod("getActiveColor");
             } catch (ReflectiveOperationException ignored) {
             }
@@ -421,7 +419,7 @@ final class Oos15TileAdapter implements TileSource {
     void applyLiquidGlass(View renderer, PanelSettings.LiquidGlass cfg, boolean active) {
         if (renderer == null) return;
         boolean glassOn = cfg != null && cfg.enabled() && cfg.ccTilesEnabled();
-        boolean forceBlack = cfg != null && cfg.enabled() && cfg.blackIconsAndFont();
+        boolean forceBlack = cfg != null && cfg.enabled() && (cfg.blackIconsAndFont() || (active && cfg.keepWhiteActive() && cfg.style() == PanelSettings.LiquidGlass.STYLE_COUI_GLASS));
         if (renderer instanceof AdaptiveTileCard card) {
             card.setGlassMode(glassOn, forceBlack);
             return;
@@ -436,13 +434,53 @@ final class Oos15TileAdapter implements TileSource {
             }
             if (bg != null) {
                 bg.setAlpha(glassOn ? 0f : 1f);
+                bg.setVisibility(glassOn ? View.INVISIBLE : View.VISIBLE);
+                if (bg.getBackground() != null) {
+                    bg.getBackground().mutate().setAlpha(glassOn ? 0 : 255);
+                }
             }
+            if (target.getBackground() != null) {
+                target.getBackground().mutate().setAlpha(glassOn ? 0 : 255);
+            }
+            stripStockTileBlurAndBg(target, glassOn);
             applyForegroundInk(target, bg, forceBlack, active);
         } catch (ReflectiveOperationException | RuntimeException ignored) {
         }
     }
 
     private static final int BLACK_INK_TAG = 0x5A7B3011;
+
+    private static void stripStockTileBlurAndBg(View target, boolean glassOn) {
+        if (target == null) return;
+        Class<?> c = target.getClass();
+        while (c != null && c != View.class && c != Object.class) {
+            for (Field f : c.getDeclaredFields()) {
+                try {
+                    String tn = f.getType().getName();
+                    if (tn.contains("ViewBlurProxy") || tn.contains("BackgroundProxy")) {
+                        f.setAccessible(true);
+                        Object obj = f.get(target);
+                        if (obj != null) {
+                            try {
+                                Method setEn = obj.getClass().getMethod("setBlurEnabled", boolean.class);
+                                setEn.invoke(obj, !glassOn);
+                            } catch (NoSuchMethodException ignored) {}
+                        }
+                    } else if (Drawable.class.isAssignableFrom(f.getType())) {
+                        String fn = f.getName().toLowerCase();
+                        if (fn.contains("bg") || fn.contains("background") || fn.contains("mask")) {
+                            f.setAccessible(true);
+                            Object d = f.get(target);
+                            if (d instanceof Drawable dr) {
+                                dr.mutate().setAlpha(glassOn ? 0 : 255);
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
+            c = c.getSuperclass();
+        }
+    }
 
     private static void applyForegroundInk(View root, View bgView, boolean forceBlack, boolean active) {
         if (root == null) return;
