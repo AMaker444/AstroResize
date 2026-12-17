@@ -2,6 +2,7 @@ package immo.controlcentre;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Rect;
@@ -11,6 +12,7 @@ import android.graphics.drawable.LayerDrawable;
 import android.os.UserManager;
 import android.util.DisplayMetrics;
 import android.util.Log;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -63,6 +65,7 @@ final class SystemUiGlassHooker {
     private static final class NotifGlassState {
         final LiquidGlassEngine.GlassShaderPainter painter = new LiquidGlassEngine.GlassShaderPainter();
         final RectF rect = new RectF();
+        final float[] spotOut = new float[4];
         Drawable hwBlur;
         int lastBlurPx = -1;
         float lastRadius = -1f;
@@ -120,6 +123,7 @@ final class SystemUiGlassHooker {
             SharedPreferences remote = module.getRemotePreferences(PanelSettings.PREFERENCES);
             SystemUiGlassHooker hooker = new SystemUiGlassHooker(module, remote);
             int groups = 0;
+            if (hooker.hookLiveScreenBlurCapture(loader)) groups++;
             if (hooker.hookSeparatePanelSync(loader)) groups++;
             if (hooker.hookNotificationCards(loader)) groups++;
             if (hooker.hookVolumePanel(loader)) groups++;
@@ -194,6 +198,89 @@ final class SystemUiGlassHooker {
     // -------------------------------------------------------------------------
     // 1. SYNCED CONTROL CENTRE + NOTIFICATION PANEL EXPAND & SCRIM OPACITY
     // -------------------------------------------------------------------------
+    /**
+     * Captures the REAL live blurred screen framebuffer behind Control Centre, Notification Panel,
+     * and Volume Panel directly from OOS 15's own UniRender BlurDrawable & StaticBlurManager!
+     * Zero extra screenshot cost — makes ColorOS 17 EdgeType.OVERLAY contour glow react dynamically
+     * to ANY open app (dark AstroResize, white Settings, YouTube, WhatsApp) or wallpaper!
+     */
+    private boolean hookLiveScreenBlurCapture(ClassLoader loader) {
+        boolean any = false;
+
+        // 1. OOS15 UniRender BlurDrawable.drawBlur(Canvas, Paint, BlurImage, ForegroundBlurParam)
+        Class<?> blurDrCls = findClass(loader, "com.oplus.posteffect.BlurDrawable");
+        Class<?> blurImgCls = findClass(loader, "com.oplus.posteffect.image.BlurImage");
+        if (blurDrCls != null && blurImgCls != null) {
+            Field fCurPos = findField(blurDrCls, "curPosition");
+            Field fScreenW = findField(blurDrCls, "screenWidth");
+            Field fScreenH = findField(blurDrCls, "screenHeight");
+            Method mGetBmp = findMethod(blurImgCls, "get");
+            for (Method m : blurDrCls.getDeclaredMethods()) {
+                if (!"drawBlur".equals(m.getName()) || m.getParameterCount() < 3) continue;
+                hooks.add(module.hook(m).intercept(chain -> {
+                    try {
+                        Object imgObj = chain.getArg(2);
+                        Object self = chain.getThisObject();
+                        if (imgObj != null && mGetBmp != null && self != null) {
+                            boolean accept = false;
+                            int sw = readIntField(fScreenW, self, 0);
+                            int sh = readIntField(fScreenH, self, 0);
+                            if (fCurPos != null && sw > 100 && sh > 100) {
+                                Object posObj = fCurPos.get(self);
+                                if (posObj instanceof Rect r) {
+                                    // Accept full-screen / large shade backdrop blur drawables!
+                                    if (r.width() >= sw * 0.65f && r.height() >= sh * 0.60f) {
+                                        accept = true;
+                                    }
+                                }
+                            }
+                            Object bmpObj = accept ? mGetBmp.invoke(imgObj) : null;
+                            if (bmpObj instanceof Bitmap bmp && !bmp.isRecycled()) {
+                                WallpaperBackdropCache.onLiveScreenBlurBitmap(bmp, false);
+                            } else if (!accept && !WallpaperBackdropCache.hasLiveScreenBackdrop()) {
+                                // Fallback: if no full-screen blur drawable fired yet, check bitmap aspect ratio
+                                Object b2 = mGetBmp.invoke(imgObj);
+                                if (b2 instanceof Bitmap bmp2 && !bmp2.isRecycled()
+                                        && sw > 100 && sh > 100) {
+                                    float screenAsp = sw / (float) sh;
+                                    float bmpAsp = bmp2.getWidth() / (float) Math.max(1, bmp2.getHeight());
+                                    if (Math.abs(screenAsp - bmpAsp) < 0.25f) {
+                                        WallpaperBackdropCache.onLiveScreenBlurBitmap(bmp2, false);
+                                    }
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                    return chain.proceed();
+                }));
+                any = true;
+            }
+        }
+
+        // 2. OOS15 StaticBlurManager.setScreenBlurredBitmap(Bitmap)
+        Class<?> staticMgrCls = findClass(loader, "com.oplusos.systemui.common.blurability.screenshot.StaticBlurManager");
+        if (staticMgrCls != null) {
+            Method mSetBmp = findMethod(staticMgrCls, "setScreenBlurredBitmap", Bitmap.class);
+            if (mSetBmp != null) {
+                hooks.add(module.hook(mSetBmp).intercept(chain -> {
+                    try {
+                        if (chain.getArg(0) instanceof Bitmap bmp && !bmp.isRecycled()) {
+                            WallpaperBackdropCache.onLiveScreenBlurBitmap(bmp, true);
+                        }
+                    } catch (Throwable ignored) {}
+                    return chain.proceed();
+                }));
+                any = true;
+            }
+        }
+
+        // Notify live SystemUI glass views whenever a fresh blurred app screen arrives!
+        if (any) {
+            WallpaperBackdropCache.setOnLiveScreenBlurCallback(LiquidGlassEngine::invalidateAllLiveViews);
+        }
+        return any;
+    }
+
     private boolean hookSeparatePanelSync(ClassLoader loader) {
         boolean any = false;
         try {
@@ -308,8 +395,35 @@ final class SystemUiGlassHooker {
         Class<?> rowCls = findClass(loader, "com.android.systemui.statusbar.notification.row.ExpandableNotificationRow");
         Method mIsHeadsUp = findMethod(rowCls, "isHeadsUpState");
         Method mIsPinned = findMethod(rowCls, "isPinned");
+        Field fRowBgNormal = findField(rowCls, "mBackgroundNormal");
 
         boolean any = false;
+
+        // ColorOS 17 Notification Card Touch Spotlight
+        if (rowCls != null && fRowBgNormal != null) {
+            Method rowDispatchTouch = findMethod(rowCls, "dispatchTouchEvent", MotionEvent.class);
+            if (rowDispatchTouch != null && rowDispatchTouch.getDeclaringClass() != View.class
+                    && rowDispatchTouch.getDeclaringClass() != ViewGroup.class) {
+                hooks.add(module.hook(rowDispatchTouch).intercept(chain -> {
+                    try {
+                        PanelSettings.LiquidGlass cfg = glassConfig;
+                        if (cfg != null && cfg.enabled() && cfg.notifCardsGlass()
+                                && cfg.style() == PanelSettings.LiquidGlass.STYLE_COUI_GLASS
+                                && !cfg.lowPerformanceMode()
+                                && chain.getArg(0) instanceof MotionEvent ev) {
+                            View bgV = readViewField(fRowBgNormal, chain.getThisObject());
+                            if (bgV != null) {
+                                LiquidGlassEngine.TouchSpotlight.onTouch(bgV, ev);
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                    return chain.proceed();
+                }));
+                any = true;
+            }
+        }
+
+
 
         // Clear blur IMMEDIATELY when any NotificationBackgroundView hides or detaches!
         if (bgViewCls != null) {
@@ -599,6 +713,9 @@ final class SystemUiGlassHooker {
         boolean dark = LiquidGlassEngine.isDarkMode(bgView.getContext());
         // Grey mask removal slider subtly tunes interior tint clarity (higher = clearer crystal glass)
         float clarityScale = 1.0f - (cfg.notifGreyMaskRemovalPercent() / 100f) * 0.25f;
+        st.painter.setHostView(bgView);
+        LiquidGlassEngine.TouchSpotlight.resolve(bgView, st.rect.width(), st.rect.height(), st.spotOut);
+        st.painter.setSpotlight(st.spotOut[0] - st.rect.left, st.spotOut[1] - st.rect.top, st.spotOut[2], st.spotOut[3]);
         st.painter.draw(
                 canvas, st.rect, radius, cfg, dark, false, 0,
                 viewAlpha * clarityScale, cfg.notifHighlight(), true);
@@ -631,17 +748,43 @@ final class SystemUiGlassHooker {
     }
 
     // -------------------------------------------------------------------------
-    // 3. SIDE VOLUME PANEL — PURE LIQUID GLASS SEEKBAR REPLACEMENT
-    //    Hooks OplusVolumeSeekBar directly using its live animated mOutLineRect!
+    // 3. SIDE & EXPANDED VOLUME PANEL — PURE COLOROS 17 LIQUID GLASS
+    //    - Hooks COUIVerticalSeekBar.drawInactiveTrack(Canvas) to remove opaque dark grey track!
+    //    - Hooks OplusVolumeSeekBar.onDraw(Canvas) with live animated mOutLineRect / mBackgroundRect!
+    //    - Styles More (...), App Volume, Captions & Ringer buttons cleanly without hiding the ... icon!
     // -------------------------------------------------------------------------
     private boolean hookVolumePanel(ClassLoader loader) {
         boolean any = false;
 
-        // 3a. Hook OplusVolumeSeekBar.onDraw(Canvas) — tracks thick/thin animations 1:1!
         Class<?> seekCls = findClass(loader, "com.oplus.systemui.volume.OplusVolumeSeekBar");
+        Class<?> couiVSeekCls = findClass(loader, "com.coui.appcompat.seekbar.COUIVerticalSeekBar");
+
+        // 3a. Suppress stock opaque dark-grey inactive track on OplusVolumeSeekBar (side + expanded 4 sliders!)
+        if (couiVSeekCls != null && seekCls != null) {
+            Method mDrawInactive = findMethod(couiVSeekCls, "drawInactiveTrack", Canvas.class);
+            if (mDrawInactive != null) {
+                hooks.add(module.hook(mDrawInactive).intercept(chain -> {
+                    PanelSettings.LiquidGlass cfg = glassConfig;
+                    Object self = chain.getThisObject();
+                    if (cfg != null && cfg.enabled() && cfg.volumePanelGlass()
+                            && seekCls.isInstance(self)
+                            && self instanceof View v && isUserUnlocked(v.getContext())) {
+                        return null; // Skip opaque dark-grey stock track; our Liquid Glass capsule replaces it!
+                    }
+                    return chain.proceed();
+                }));
+                any = true;
+            }
+        }
+
+        // 3b. Hook OplusVolumeSeekBar.onDraw(Canvas) — tracks live animated pill bounds 1:1!
         if (seekCls != null) {
             Field fOutRect = findField(seekCls, "mOutLineRect");
+            Field fBgRect = couiVSeekCls != null ? findField(couiVSeekCls, "mBackgroundRect") : null;
+            Field fBgPaint = couiVSeekCls != null ? findField(couiVSeekCls, "mBackgroundPaint") : null;
+            Field fInactiveDr = couiVSeekCls != null ? findField(couiVSeekCls, "mInactiveTrackDrawable") : null;
             Field fOutRadius = findField(seekCls, "mOutLineRadius");
+            Field fBgRadius = couiVSeekCls != null ? findField(couiVSeekCls, "mCurBackgroundRadius") : null;
             Field fCornerRadius = findField(seekCls, "mCornerRadius");
             Method onDraw = findMethod(seekCls, "onDraw", Canvas.class);
             if (onDraw != null) {
@@ -654,8 +797,20 @@ final class SystemUiGlassHooker {
                         return chain.proceed();
                     }
 
-                    // Keep stock background transparent (only native BackgroundBlurDrawable stays!)
+                    // Strip stock opaque background & inactive track paint/drawable cleanly
                     clearNonBlurBackground(seek);
+                    if (fBgPaint != null) {
+                        try {
+                            Object po = fBgPaint.get(seek);
+                            if (po instanceof android.graphics.Paint p && p.getAlpha() != 0) p.setAlpha(0);
+                        } catch (Throwable ignored) {}
+                    }
+                    if (fInactiveDr != null) {
+                        try {
+                            Object dObj = fInactiveDr.get(seek);
+                            if (dObj instanceof Drawable d && d.getAlpha() != 0) d.mutate().setAlpha(0);
+                        } catch (Throwable ignored) {}
+                    }
 
                     VolumeSeekState st;
                     synchronized (volumeSeekStates) {
@@ -666,12 +821,18 @@ final class SystemUiGlassHooker {
                         }
                     }
 
-                    // Resolve exact live animated bounds of the seekbar capsule
+                    // Prefer exact live COUIVerticalSeekBar.mBackgroundRect (matches active fill bounds 1:1 even at 0% mute!)
                     Rect outR = null;
-                    if (fOutRect != null) {
+                    if (fBgRect != null) {
+                        try {
+                            Object rObj = fBgRect.get(seek);
+                            if (rObj instanceof Rect r && r.width() > 4 && r.height() > 16) outR = r;
+                        } catch (Throwable ignored) {}
+                    }
+                    if (outR == null && fOutRect != null) {
                         try {
                             Object rObj = fOutRect.get(seek);
-                            if (rObj instanceof Rect r && !r.isEmpty()) outR = r;
+                            if (rObj instanceof Rect r && r.width() > 4 && r.height() > 16) outR = r;
                         } catch (Throwable ignored) {}
                     }
                     if (outR != null) {
@@ -680,38 +841,56 @@ final class SystemUiGlassHooker {
                         st.rect.set(0f, 0f, seek.getWidth(), seek.getHeight());
                     }
 
-                    float radius = readFloatField(fOutRadius, seek, 0f);
+                    float radius = readFloatField(fBgRadius, seek, 0f);
+                    if (radius <= 1f) radius = readFloatField(fOutRadius, seek, 0f);
                     if (radius <= 1f) radius = readFloatField(fCornerRadius, seek, 0f);
-                    if (radius <= 1f) radius = Math.min(st.rect.width(), st.rect.height()) * 0.5f;
+                    float maxR = Math.min(st.rect.width(), st.rect.height()) * 0.5f;
+                    if (radius <= 1f || radius > maxR) radius = maxR;
 
                     boolean dark = LiquidGlassEngine.isDarkMode(seek.getContext());
-                    // 1) Draw Liquid Glass capsule body behind active volume fill
+                    st.painter.setHostView(seek);
+
+                    // 1) Draw Liquid Glass capsule body behind active volume progress fill
                     st.painter.draw(canvas, st.rect, radius, cfg, dark, false, 0,
-                            0.92f, cfg.volumePanelHighlight(), false);
+                            0.94f, cfg.volumePanelHighlight(), false);
 
-                    // 2) Let stock seekbar draw crisp active volume progress fill & speaker icon
-                    Object res = chain.proceed();
+                    // 2) Clip stock active progress fill & icon neatly to the glass capsule so 0% muted never leaves slivers!
+                    int save = canvas.save();
+                    try {
+                        android.graphics.Path clipPath = new android.graphics.Path();
+                        clipPath.addRoundRect(st.rect, radius, radius, android.graphics.Path.Direction.CW);
+                        canvas.clipPath(clipPath);
+                        Object res = chain.proceed();
+                        canvas.restoreToCount(save);
+                        save = -1;
 
-                    // 3) Subtle specular glass rim on top so the active fill sits INSIDE the glass tube
-                    if (cfg.volumePanelHighlight()) {
-                        st.painter.draw(canvas, st.rect, radius, cfg, dark, false, 0,
-                                0.28f, true, true);
+                        // 3) Crisp ColorOS 17 background-reactive contour glow rim on top!
+                        if (cfg.volumePanelHighlight()) {
+                            st.painter.drawRimOnly(canvas, st.rect, radius, cfg, dark, 0.85f);
+                        }
+                        return res;
+                    } finally {
+                        if (save != -1) canvas.restoreToCount(save);
                     }
-                    return res;
                 }));
                 any = true;
             }
         }
 
-        // 3b. Hook OplusVolumeDialogImpl to strip opaque grey outer container layers & style More/Ringer buttons
+        // 3c. Hook OplusVolumeDialogImpl to strip opaque grey outer container layers & style More/Ringer buttons cleanly
         Class<?> volDialog = findClass(loader, "com.oplus.systemui.volume.OplusVolumeDialogImpl");
         if (volDialog != null) {
             Field fLayerBg = findField(volDialog, "mVolumeBackgroundLayerDrawable");
             Field fRowMap = findField(volDialog, "mVerticalRowsLayerDrawableMap");
+            Field fMoreLl = findField(volDialog, "mMoreRowStreamLl");
             Field fMoreBtn = findField(volDialog, "mMoreStreamsButton");
+            Field fAppVolFl = findField(volDialog, "mAppVolumeAdjustFl");
+            Field fAppVolBt = findField(volDialog, "mAppVolumeAdjustBt");
+            Field fCaptionsView = findField(volDialog, "mODICaptionsView");
             Field fRinger = findField(volDialog, "mRinger");
+            Field fRingerIcon = findField(volDialog, "mRingerIcon");
 
-            String[] methodsToHook = new String[]{"addVerticalContainerBg", "showH", "updateRowsH", "doAfterShow"};
+            String[] methodsToHook = new String[]{"addVerticalContainerBg", "showH", "updateRowsH", "doAfterShow", "setViewsAlpha"};
             for (Method m : volDialog.getDeclaredMethods()) {
                 boolean match = false;
                 for (String target : methodsToHook) {
@@ -730,8 +909,10 @@ final class SystemUiGlassHooker {
                                     if (val instanceof Drawable dr) stripOpaqueVolumeLayerDrawable(dr);
                                 }
                             }
-                            styleVolumeAuxButton(readViewField(fMoreBtn, self), cfg);
-                            styleVolumeAuxButton(readViewField(fRinger, self), cfg);
+                            styleVolumeAuxPair(readViewField(fMoreLl, self), readViewField(fMoreBtn, self), cfg);
+                            styleVolumeAuxPair(readViewField(fAppVolFl, self), readViewField(fAppVolBt, self), cfg);
+                            styleVolumeAuxButton(readViewField(fCaptionsView, self), cfg);
+                            styleVolumeAuxPair(readViewField(fRinger, self), readViewField(fRingerIcon, self), cfg);
                         }
                     } catch (Throwable ignored) {}
                     return res;
@@ -764,11 +945,57 @@ final class SystemUiGlassHooker {
         }
     }
 
-    private static void styleVolumeAuxButton(View btn, PanelSettings.LiquidGlass cfg) {
-        if (btn == null || !isValidVolumePill(btn) || !isUserUnlocked(btn.getContext())) return;
+    private void styleVolumeAuxPair(View container, View iconBtn, PanelSettings.LiquidGlass cfg) {
+        if (container != null) {
+            styleVolumeAuxButton(container, cfg);
+            // Only strip inner ImageButton's background when its actual icon lives in ImageView.getDrawable()!
+            if (iconBtn != null) {
+                try {
+                    LiquidGlassEngine.StandaloneGlassDecorator.apply(iconBtn, PanelSettings.DEFAULT_LIQUID_GLASS, 0f, false, 0f);
+                } catch (Throwable ignored) {}
+                if (iconBtn instanceof android.widget.ImageView iv && iv.getDrawable() != null) {
+                    if (iconBtn.getBackground() != null) {
+                        try { iconBtn.getBackground().mutate().setAlpha(0); } catch (Throwable ignored) {}
+                    }
+                    iv.getDrawable().mutate().setAlpha(255);
+                }
+            }
+        } else if (iconBtn != null) {
+            styleVolumeAuxButton(iconBtn, cfg);
+        }
+    }
+
+    private void styleVolumeAuxButton(View btn, PanelSettings.LiquidGlass cfg) {
+        if (btn == null || !isUserUnlocked(btn.getContext())) return;
+        if (btn.getWidth() <= 0 || btn.getHeight() <= 0) {
+            btn.post(() -> {
+                PanelSettings.LiquidGlass latest = glassConfig;
+                if (latest != null && latest.enabled() && latest.volumePanelGlass() && btn.getWidth() > 0) {
+                    styleVolumeAuxButtonNow(btn, latest);
+                }
+            });
+            return;
+        }
+        styleVolumeAuxButtonNow(btn, cfg);
+    }
+
+    private static void styleVolumeAuxButtonNow(View btn, PanelSettings.LiquidGlass cfg) {
+        if (btn == null || !isValidVolumeAuxButton(btn)) return;
+        clearNonBlurBackground(btn);
         boolean dark = LiquidGlassEngine.isDarkMode(btn.getContext());
         PanelSettings.LiquidGlass btnCfg = cfg.withBottomButtons(true);
-        LiquidGlassEngine.StandaloneGlassDecorator.apply(btn, btnCfg, 0.78f, dark, btn.isShown() ? 1.0f : 0f);
+        // ALWAYS pass visibleFraction = 1.0f (parent View alpha handles show/hide animations cleanly!)
+        LiquidGlassEngine.StandaloneGlassDecorator.apply(btn, btnCfg, 0.78f, dark, 1.0f);
+    }
+
+    private static boolean isValidVolumeAuxButton(View v) {
+        if (v == null) return false;
+        DisplayMetrics dm = v.getResources().getDisplayMetrics();
+        float d = dm.density;
+        int w = v.getWidth();
+        int h = v.getHeight();
+        return w >= Math.round(24f * d) && h >= Math.round(24f * d)
+                && w <= Math.round(96f * d) && h <= Math.round(96f * d);
     }
 
     private static boolean isValidVolumePill(View v) {
@@ -783,7 +1010,6 @@ final class SystemUiGlassHooker {
         return true;
     }
 
-    // -------------------------------------------------------------------------
     // 4. FLUID CLOUD / LIVE ALERT LIQUID GLASS (ACTUAL CapsuleView PILL ONLY!)
     // -------------------------------------------------------------------------
     private boolean hookFluidCloud(ClassLoader loader) {

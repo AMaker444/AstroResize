@@ -1,5 +1,6 @@
 package immo.controlcentre;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -261,6 +262,18 @@ final class Oos15TileAdapter implements TileSource {
             if (state != null) api.tileViewOnStateChanged.invoke(target, state);
         } catch (ReflectiveOperationException | RuntimeException ignored) {
         }
+        Object savedCfg = view.getTag(LAST_GLASS_CFG_TAG);
+        if (savedCfg instanceof PanelSettings.LiquidGlass cfg && cfg.enabled()) {
+            boolean act = latestState != null && (latestState.state() == 2 || latestState.state() == 101);
+            applyLiquidGlass(view, cfg, act);
+            target.post(() -> {
+                Object curCfg = view.getTag(LAST_GLASS_CFG_TAG);
+                if (curCfg instanceof PanelSettings.LiquidGlass c2 && c2.enabled()) {
+                    boolean actNow = latestState != null && (latestState.state() == 2 || latestState.state() == 101);
+                    applyLiquidGlass(view, c2, actNow);
+                }
+            });
+        }
     }
 
     @Override public void releaseView(View view) {}
@@ -418,8 +431,9 @@ final class Oos15TileAdapter implements TileSource {
 
     void applyLiquidGlass(View renderer, PanelSettings.LiquidGlass cfg, boolean active) {
         if (renderer == null) return;
+        renderer.setTag(LAST_GLASS_CFG_TAG, cfg);
         boolean glassOn = cfg != null && cfg.enabled() && cfg.ccTilesEnabled();
-        boolean forceBlack = cfg != null && cfg.enabled() && (cfg.blackIconsAndFont() || (active && cfg.keepWhiteActive() && cfg.style() == PanelSettings.LiquidGlass.STYLE_COUI_GLASS));
+        boolean forceBlack = cfg != null && cfg.enabled() && (cfg.blackIconsAndFont() || (active && cfg.keepWhiteActive()));
         if (renderer instanceof AdaptiveTileCard card) {
             card.setGlassMode(glassOn, forceBlack);
             return;
@@ -443,9 +457,154 @@ final class Oos15TileAdapter implements TileSource {
                 target.getBackground().mutate().setAlpha(glassOn ? 0 : 255);
             }
             stripStockTileBlurAndBg(target, glassOn);
+            styleHighlightIconCircle(target, glassOn, active, cfg != null && cfg.keepWhiteActive());
             applyForegroundInk(target, bg, forceBlack, active);
         } catch (ReflectiveOperationException | RuntimeException ignored) {
         }
+    }
+
+    /**
+     * Styles a closed 2x2 FolderPreview thumbnail so it matches the user's Active tile colour
+     * (White vs System colour), Black icons setting, and Glass theme cleanly!
+     */
+    void applyFolderThumbnailAppearance(View renderer, PanelSettings.LiquidGlass cfg) {
+        if (renderer == null) return;
+        boolean active = latestState != null && (latestState.state() == 2 || latestState.state() == 101);
+        boolean glassOn = cfg != null && cfg.enabled() && cfg.ccTilesEnabled();
+        boolean dark = LiquidGlassEngine.isDarkMode(renderer.getContext());
+        if (!glassOn) {
+            applyLiquidGlass(renderer, PanelSettings.DEFAULT_LIQUID_GLASS, active);
+            return;
+        }
+        // Strip OOS15 stock blue/grey circle and paint clean circular background matching Active tile colour setting!
+        applyLiquidGlass(renderer, cfg, active);
+        int bgColor;
+        if (active) {
+            float actOp = cfg.activeTintOpacityPercent() / 100f;
+            if (cfg.keepWhiteActive()) {
+                int a = Math.min(255, Math.max(210, Math.round(220f + 35f * actOp)));
+                bgColor = Color.argb(a, 252, 253, 255);
+            } else {
+                int acc = (latestState != null && latestState.tint() != 0) ? latestState.tint() : 0xFF1F7AE8;
+                int a = Math.min(248, Math.max(115, Math.round(128f + 118f * actOp)));
+                bgColor = Color.argb(a, Color.red(acc), Color.green(acc), Color.blue(acc));
+            }
+        } else {
+            bgColor = dark ? 0x26FFFFFF : 0x2E1A2234;
+        }
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(bgColor);
+        if (cfg.edgeLighting() && !active) {
+            circle.setStroke(Math.max(1, Math.round(renderer.getResources().getDisplayMetrics().density * 0.75f)),
+                    dark ? 0x2AFFFFFF : 0x38FFFFFF);
+        }
+        renderer.setBackground(circle);
+
+        // Enforce foreground icon ink (black when Black Icons ON or White Active tile; crisp white on System colour active!)
+        boolean wantBlackInk = cfg.blackIconsAndFont() || (active && cfg.keepWhiteActive());
+        int fg = wantBlackInk ? 0xFF121418 : Color.WHITE;
+        View target = renderer instanceof ScaledTileHost host ? host.child : renderer;
+        tintTree(target, null, wantBlackInk, fg, fg);
+    }
+
+    private static final int SAVED_ICON_FRAME_BG_TAG = 0x5A7B3012;
+    private static final int ICON_FRAME_OVERRIDDEN_TAG = 0x5A7B3013;
+    private static final int LAST_GLASS_CFG_TAG = 0x5A7B3014;
+
+    /**
+     * Fixes OOS15 OplusQSHighlightTileViewImpl (2x1 wide tiles like Aeroplane / Vibrate / Ring):
+     * OOS15 paints the bright system-accent (blue/pink) inner circle inside
+     * `OplusQSIconView.iconBackground` (a GradientDrawable animated by `iconBgAnimator`) and/or
+     * `leftView` / `mIconFrame`. When Active tile colour = White (`keepWhiteActive`), cancel
+     * `iconBgAnimator` and neutralize `iconBackground` + container backgrounds cleanly!
+     */
+    private static void styleHighlightIconCircle(View target, boolean glassOn, boolean active, boolean keepWhiteActive) {
+        if (target == null) return;
+        boolean wantWhiteNeutral = glassOn && active && keepWhiteActive;
+        boolean wasOverridden = Boolean.TRUE.equals(target.getTag(ICON_FRAME_OVERRIDDEN_TAG));
+        if (!wantWhiteNeutral && !wasOverridden) return;
+        target.setTag(ICON_FRAME_OVERRIDDEN_TAG, wantWhiteNeutral);
+
+        // 1. Stop OplusQSHighlightTileViewImpl.iconBgAnimator from repainting blue/pink on the next frame!
+        if (wantWhiteNeutral) {
+            Object animObj = findObjectField(target, "iconBgAnimator");
+            if (animObj instanceof ValueAnimator va && va.isRunning()) {
+                try { va.cancel(); } catch (Throwable ignored) {}
+            }
+        }
+
+        // 2. Neutralize OplusQSIconView.iconBackground (the actual blue/pink circle GradientDrawable!)
+        View iconView = findViewField(target, "iconView");
+        if (iconView == null) iconView = findViewField(target, "mIcon");
+        if (iconView != null) {
+            Object iconBgObj = findObjectField(iconView, "iconBackground");
+            if (iconBgObj instanceof GradientDrawable gd) {
+                if (wantWhiteNeutral) {
+                    gd.mutate();
+                    gd.setColor(0x14000000);
+                    gd.setAlpha(255);
+                } else {
+                    gd.mutate().setAlpha(255);
+                }
+            } else if (iconBgObj instanceof Drawable d) {
+                d.mutate().setAlpha(wantWhiteNeutral ? 0 : 255);
+            }
+            if (iconView.getBackground() != null) {
+                iconView.getBackground().mutate().setAlpha(wantWhiteNeutral ? 0 : 255);
+            }
+            if (iconView instanceof ViewGroup ivg) {
+                for (int i = 0; i < ivg.getChildCount(); i++) {
+                    View ch = ivg.getChildAt(i);
+                    if (ch != null && ch.getBackground() != null) {
+                        ch.getBackground().mutate().setAlpha(wantWhiteNeutral ? 0 : 255);
+                    }
+                }
+            }
+            iconView.invalidate();
+        }
+
+        // 3. Neutralize leftView / mIconFrame circular container backgrounds if present
+        for (String fname : new String[]{"leftView", "mIconFrame"}) {
+            View frame = findViewField(target, fname);
+            if (frame == null) continue;
+            if (wantWhiteNeutral) {
+                if (frame.getTag(SAVED_ICON_FRAME_BG_TAG) == null && frame.getBackground() != null) {
+                    frame.setTag(SAVED_ICON_FRAME_BG_TAG, frame.getBackground());
+                }
+                if (frame.getBackground() != null) {
+                    frame.getBackground().mutate().setAlpha(0);
+                }
+            } else {
+                Object saved = frame.getTag(SAVED_ICON_FRAME_BG_TAG);
+                if (saved instanceof Drawable d) {
+                    d.mutate().setAlpha(255);
+                    frame.setBackground(d);
+                    frame.setTag(SAVED_ICON_FRAME_BG_TAG, null);
+                } else if (frame.getBackground() != null) {
+                    frame.getBackground().mutate().setAlpha(255);
+                }
+            }
+        }
+    }
+
+    private static Object findObjectField(Object obj, String fieldName) {
+        if (obj == null) return null;
+        Class<?> c = obj.getClass();
+        while (c != null && c != Object.class) {
+            try {
+                Field f = c.getDeclaredField(fieldName);
+                f.setAccessible(true);
+                return f.get(obj);
+            } catch (Throwable ignored) {}
+            c = c.getSuperclass();
+        }
+        return null;
+    }
+
+    private static View findViewField(Object obj, String fieldName) {
+        Object v = findObjectField(obj, fieldName);
+        return v instanceof View vw ? vw : null;
     }
 
     private static final int BLACK_INK_TAG = 0x5A7B3011;
@@ -485,7 +644,7 @@ final class Oos15TileAdapter implements TileSource {
     private static void applyForegroundInk(View root, View bgView, boolean forceBlack, boolean active) {
         if (root == null) return;
         boolean wasBlack = Boolean.TRUE.equals(root.getTag(BLACK_INK_TAG));
-        if (!forceBlack && !wasBlack) return;
+        if (!forceBlack && !wasBlack && !active) return;
         root.setTag(BLACK_INK_TAG, forceBlack);
         int fg = forceBlack ? 0xFF121418 : Color.WHITE;
         int subFg = forceBlack ? 0xB3121418 : 0xCCFFFFFF;

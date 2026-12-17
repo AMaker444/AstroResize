@@ -35,6 +35,7 @@ public final class ControlCentreModule extends XposedModule {
     private Oos15UnifiedGrid oos15;
     private SystemUiGlassHooker sysUiGlass;
     private NotificationGroupStackHooker notifStack;
+    private NativeLockClockResizeHooker lockClockResize;
     private LauncherModule launcher;
     private volatile boolean systemUiBootstrapped;
     private volatile boolean launcherBootstrapped;
@@ -150,6 +151,7 @@ public final class ControlCentreModule extends XposedModule {
             installPanel(loader);
             sysUiGlass = SystemUiGlassHooker.install(this, loader);
             notifStack = NotificationGroupStackHooker.install(this, loader);
+            lockClockResize = NativeLockClockResizeHooker.install(this, loader, false);
             widgets.install(this, process);
         } catch (Throwable t) {
             log(Log.WARN, TAG, "Fallback SystemUI init error: " + t);
@@ -181,6 +183,11 @@ public final class ControlCentreModule extends XposedModule {
             notifStack = NotificationGroupStackHooker.install(this, loader);
         } catch (Throwable t) {
             log(Log.WARN, TAG, "NotificationGroupStackHooker activate error: " + t);
+        }
+        try {
+            lockClockResize = NativeLockClockResizeHooker.install(this, loader, false);
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "NativeLockClockResizeHooker activate error: " + t);
         }
         try {
             widgets.install(this, process);
@@ -241,17 +248,15 @@ public final class ControlCentreModule extends XposedModule {
      * the Lock Screen Wallpaper Editor activity AND has widgets configured.
      */
     private void installWallpapersDeferredBootstrap(ClassLoader loader) {
+        // Install LockViewHolder & OplusKeyguardStyleClock hooks IMMEDIATELY in com.oplus.wallpapers
+        // (zero bootclasspath hooks — com.oplus.wallpapers only starts when user opens Wallpapers & Style!)
         try {
-            Method onCreate = android.app.Activity.class.getDeclaredMethod("onCreate", android.os.Bundle.class);
-            bootTriggerHook = hook(onCreate).intercept(chain -> {
-                Object res = chain.proceed();
-                try {
-                    if (chain.getThisObject() instanceof Context ctx && isUnlocked(ctx)) {
-                        widgets.install(ControlCentreModule.this, process);
-                    }
-                } catch (Throwable ignored) {}
-                return res;
-            });
+            lockClockResize = NativeLockClockResizeHooker.install(this, loader, true);
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "Wallpapers NativeLockClockResizeHooker error: " + t);
+        }
+        try {
+            widgets.install(this, process);
         } catch (Throwable ignored) {}
     }
 
@@ -276,6 +281,10 @@ public final class ControlCentreModule extends XposedModule {
                 if (notifStack != null) {
                     notifStack.close();
                     notifStack = null;
+                }
+                if (lockClockResize != null) {
+                    lockClockResize.close();
+                    lockClockResize = null;
                 }
                 if (bootTriggerHook != null) { try { bootTriggerHook.unhook(); } catch (Throwable ignored) {} bootTriggerHook = null; }
                 if (launcher != null) {

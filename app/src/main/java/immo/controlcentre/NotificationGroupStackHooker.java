@@ -387,12 +387,15 @@ final class NotificationGroupStackHooker {
         if (dispatchDraw != null) {
             hooks.add(module.hook(dispatchDraw).intercept(chain -> {
                 try {
-                    if (stackCfg.enabled() && chain.getThisObject() instanceof View row
+                    if (chain.getThisObject() instanceof View row
                             && chain.getArg(0) instanceof Canvas canvas
                             && isUserUnlocked(row.getContext())) {
-                        int layers = getCollapsedGroupLayers(row);
-                        if (layers > 0) {
-                            drawStackedAttached(canvas, row, layers);
+
+                        if (stackCfg.enabled()) {
+                            int layers = getCollapsedGroupLayers(row);
+                            if (layers > 0) {
+                                drawStackedAttached(canvas, row, layers);
+                            }
                         }
                     }
                 } catch (Throwable ignored) {}

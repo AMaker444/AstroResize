@@ -1,7 +1,9 @@
 package immo.controlcentre;
 
 import android.content.Context;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.RectF;
 import android.graphics.Outline;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -385,6 +387,9 @@ final class Oos15MediaBridge extends SystemControls.Media {
         private boolean bigMediaArt;
         private boolean forceBlackInk;
         private Drawable lastCoverDrawable;
+        private PanelSettings.LiquidGlass lastGlassCfg = PanelSettings.DEFAULT_LIQUID_GLASS;
+        private final CouiMediaMultiLight multiLight = new CouiMediaMultiLight();
+        private final RectF multiLightRect = new RectF();
 
         MediaHost(Context context, View player, ElementRefs refs, TileLayout.Span span) {
             super(context);
@@ -423,12 +428,16 @@ final class Oos15MediaBridge extends SystemControls.Media {
         void reapplyGlassBackground() {
             if (glassEnabled) {
                 refs.hideStockBackground(player);
+                if (refs.cover instanceof ImageView civ && civ.getDrawable() != null) {
+                    multiLight.updateAlbumArt(civ.getDrawable());
+                }
                 if (bigMediaArt) syncBigArtFromCover();
                 invalidate();
             }
         }
 
         void setLiquidGlass(PanelSettings.LiquidGlass cfg) {
+            lastGlassCfg = cfg != null ? cfg : PanelSettings.DEFAULT_LIQUID_GLASS;
             boolean nextGlass = cfg != null && cfg.enabled() && cfg.ccTilesEnabled();
             boolean nextBigArt = nextGlass && cfg.bigMediaArt();
             boolean nextBlack = cfg != null && cfg.enabled() && cfg.blackIconsAndFont() && !nextBigArt;
@@ -476,6 +485,7 @@ final class Oos15MediaBridge extends SystemControls.Media {
             Drawable d = coverIv.getDrawable();
             if (d != null && d != lastCoverDrawable) {
                 lastCoverDrawable = d;
+                multiLight.updateAlbumArt(d);
                 Drawable.ConstantState cs = d.getConstantState();
                 bigArtView.setImageDrawable(cs != null ? cs.newDrawable(getResources()).mutate() : d);
             }
@@ -500,7 +510,35 @@ final class Oos15MediaBridge extends SystemControls.Media {
                 player.setVisibility(vis);
             }
             if (glassEnabled) refs.hideStockBackground(player);
+            if (refs.cover instanceof ImageView civ && civ.getDrawable() != null) {
+                multiLight.updateAlbumArt(civ.getDrawable());
+            }
             if (bigMediaArt) syncBigArtFromCover();
+        }
+
+        private boolean isActuallyPlayingMedia() {
+            // When idle ("Not playing"), refs.idle is VISIBLE and cover is hidden or empty
+            if (refs.idle != null && refs.idle.getVisibility() == VISIBLE && refs.idle.getAlpha() > 0.2f) {
+                return false;
+            }
+            return refs.cover instanceof ImageView civ
+                    && civ.getVisibility() == VISIBLE
+                    && civ.getDrawable() != null;
+        }
+
+        @Override protected void dispatchDraw(Canvas canvas) {
+            if (glassEnabled && lastGlassCfg.style() == PanelSettings.LiquidGlass.STYLE_COUI_GLASS
+                    && !bigMediaArt && rowAlpha > 0.04f && getWidth() > 4 && getHeight() > 4) {
+                if (isActuallyPlayingMedia() && refs.cover instanceof ImageView civ) {
+                    multiLight.updateAlbumArt(civ.getDrawable());
+                    multiLightRect.set(0f, 0f, getWidth(), getHeight());
+                    boolean dark = LiquidGlassEngine.isDarkMode(getContext());
+                    multiLight.draw(canvas, this, multiLightRect, cornerRadius, lastGlassCfg, dark, rowAlpha);
+                } else {
+                    multiLight.clearAlbumArt();
+                }
+            }
+            super.dispatchDraw(canvas);
         }
 
         void setCornerRadius(float r) {

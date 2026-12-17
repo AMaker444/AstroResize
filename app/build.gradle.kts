@@ -10,8 +10,8 @@ android {
         applicationId = "astro.resize"
         minSdk = 33
         targetSdk = 37
-        versionCode = 144
-        versionName = "1.0.100-oos15-v14.2"
+        versionCode = 157
+        versionName = "1.0.100-oos15-v15.5"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

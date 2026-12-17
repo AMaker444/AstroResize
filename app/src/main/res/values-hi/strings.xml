@@ -473,4 +473,12 @@
     <string name="update_check_now">अपडेट जाँचें</string>
     <string name="update_open_github">GitHub पर रिलीज़ देखें</string>
     <string name="update_install_permission_hint">Unknown apps इंस्टॉल की अनुमति दें और फिर से Install update दबाएँ</string>
+    <!-- V14.4 Active Tile Colour Selector & ColorOS 17 Lock Screen Resizable Clock -->
+    <string name="glass_active_tile_color_title">एक्टिव टाइल का रंग</string>
+    <string name="glass_active_tile_color_help">कंट्रोल सेंटर टाइल्स, बंद फोल्डर और खुले फोल्डर सभी पर लागू होता है</string>
+    <string name="glass_active_color_white">सफेद (White)</string>
+    <string name="glass_active_color_system">सिस्टम रंग</string>
+    <!-- V14.6 Native Wallpapers & Style Draggable Lock Screen Clock -->
+    <string name="lock_clock_editor_title">लॉक स्क्रीन क्लॉक रीसाइज़</string>
+    <string name="lock_clock_editor_summary">Wallpapers &amp; Style में नीचे-दाएँ हैंडल से क्लॉक का साइज़ बदलें</string>
 </resources>

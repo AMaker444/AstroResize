@@ -24,6 +24,7 @@ import android.os.Looper;
 import android.text.InputFilter;
 import android.util.Log;
 import android.util.Pair;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
@@ -74,6 +75,8 @@ public final class LauncherModule {
     private List<Pair<Integer, Pair<Integer, Integer>>> cachedDesktopLayouts;
     private volatile boolean closed;
     private static volatile boolean sLauncherStopped = false;
+    private static volatile boolean sRecentsActive = false;
+    private static volatile WeakReference<View> sRecentsViewRef;
     private static volatile int sSurfaceEpoch = 1;
     private static volatile WeakReference<Object> sStateManagerRef;
     private volatile Context appContext;
@@ -116,6 +119,7 @@ public final class LauncherModule {
         if (hookPopups(module, loader)) installedGroups++;
         if (hookRecents(module, loader)) installedGroups++;
         hookLauncherLifecycle(module, loader);
+        hookCouiTouchSpotlight(module, loader);
 
         CherryPickWallpaperEngine.setOnReadyCallback(() -> {
             if (!closed) {
@@ -171,6 +175,14 @@ public final class LauncherModule {
     }
 
     private static boolean isLauncherInOverviewOrAllApps() {
+        if (sRecentsActive) return true;
+        try {
+            WeakReference<View> rvRef = sRecentsViewRef;
+            View rv = rvRef != null ? rvRef.get() : null;
+            if (rv != null && rv.isShown() && rv.getVisibility() == View.VISIBLE && rv.getAlpha() > 0.02f) {
+                return true;
+            }
+        } catch (Throwable ignored) {}
         try {
             WeakReference<Object> ref = sStateManagerRef;
             Object mgr = ref != null ? ref.get() : null;
@@ -246,6 +258,9 @@ public final class LauncherModule {
                         }
                         boolean wasStopped = sLauncherStopped;
                         sLauncherStopped = false;
+                        if ("onResume".equals(mName) && !isLauncherInOverviewOrAllApps()) {
+                            sRecentsActive = false;
+                        }
                         if (wasStopped) sSurfaceEpoch++;
                         Object res = chain.proceed();
                         main.post(() -> recoverAllGlassAfterWake(wasStopped));
@@ -268,27 +283,89 @@ public final class LauncherModule {
                 try { sAllAppsState = launcherStateCls.getField("ALL_APPS").get(null); } catch (Throwable ignored) {}
             } catch (Throwable ignored) {}
 
+            Object normalStateObj = null;
+            try { normalStateObj = launcherStateCls.getField("NORMAL").get(null); } catch (Throwable ignored) {}
+            final Object normalState = normalStateObj;
+
             for (Method m : stateMgrCls.getDeclaredMethods()) {
                 String mn = m.getName();
                 if (!("onStateTransitionStart".equals(mn)
                         || "onStateTransitionEnd".equals(mn)
                         || "onStateTransitionCanceled".equals(mn)
-                        || "goToState".equals(mn))) {
+                        || "goToState".equals(mn)
+                        || "setState".equals(mn)
+                        || "setStateWithAnimation".equals(mn)
+                        || "moveToRestState".equals(mn))) {
                     continue;
                 }
                 hooks.add(module.hook(m).intercept(chain -> {
                     Object mgr = chain.getThisObject();
                     if (mgr != null) sStateManagerRef = new WeakReference<>(mgr);
-                    if (("goToState".equals(mn) || "onStateTransitionStart".equals(mn)) && m.getParameterCount() >= 1) {
+                    if (m.getParameterCount() >= 1) {
                         Object target = chain.getArg(0);
-                        if (target != null && (target == sOverviewState || target == sAllAppsState)) {
-                            setAllTrackedBlurVisible(false);
+                        if (target != null) {
+                            boolean isNormal = (target == normalState) || "NORMAL".equalsIgnoreCase(target.toString());
+                            boolean leaving = !isNormal && (target == sOverviewState || target == sAllAppsState
+                                    || target.toString().toUpperCase().contains("OVERVIEW")
+                                    || target.toString().toUpperCase().contains("ALL_APPS")
+                                    || target.toString().toUpperCase().contains("BACKGROUND"));
+                            if (leaving) {
+                                sRecentsActive = true;
+                                setAllTrackedBlurVisible(false);
+                            } else if (isNormal && ("onStateTransitionEnd".equals(mn) || "setState".equals(mn) || "moveToRestState".equals(mn))) {
+                                sRecentsActive = false;
+                            }
                         }
                     }
                     Object res = chain.proceed();
-                    main.post(this::syncTrackedBlurForLiveState);
+                    syncTrackedBlurForLiveState();
                     return res;
                 }));
+            }
+        }
+
+        // 3. Instant Frame-0 Recents Swipe-Up & RecentsView hooks (ZERO delay!)
+        for (String rvName : new String[]{"com.android.quickstep.views.OplusRecentsViewImpl", "com.android.quickstep.views.RecentsView"}) {
+            Class<?> rvCls = findClass(loader, rvName);
+            if (rvCls == null) continue;
+            for (Method m : rvCls.getDeclaredMethods()) {
+                String mn = m.getName();
+                if ("setContentAlpha".equals(mn) && m.getParameterCount() == 1 && m.getParameterTypes()[0] == float.class) {
+                    hooks.add(module.hook(m).intercept(chain -> {
+                        if (chain.getThisObject() instanceof View rv) sRecentsViewRef = new WeakReference<>(rv);
+                        float a = (float) chain.getArg(0);
+                        boolean activeNow = a > 0.02f;
+                        if (activeNow != sRecentsActive) {
+                            sRecentsActive = activeNow;
+                            setAllTrackedBlurVisible(!activeNow && !sLauncherStopped);
+                        }
+                        return chain.proceed();
+                    }));
+                } else if ("onGestureAnimationStart".equals(mn) || "startHome".equals(mn) || "onGestureAnimationEnd".equals(mn)) {
+                    hooks.add(module.hook(m).intercept(chain -> {
+                        if (chain.getThisObject() instanceof View rv) sRecentsViewRef = new WeakReference<>(rv);
+                        if ("onGestureAnimationStart".equals(mn)) {
+                            sRecentsActive = true;
+                            setAllTrackedBlurVisible(false);
+                        } else if ("startHome".equals(mn)) {
+                            sRecentsActive = false;
+                            main.post(this::syncTrackedBlurForLiveState);
+                        }
+                        return chain.proceed();
+                    }));
+                }
+            }
+        }
+        Class<?> swipeCls = findClass(loader, "com.android.quickstep.AbsSwipeUpHandler");
+        if (swipeCls != null) {
+            for (Method m : swipeCls.getDeclaredMethods()) {
+                if ("onGestureStarted".equals(m.getName()) || "initWhenReady".equals(m.getName())) {
+                    hooks.add(module.hook(m).intercept(chain -> {
+                        sRecentsActive = true;
+                        setAllTrackedBlurVisible(false);
+                        return chain.proceed();
+                    }));
+                }
             }
         }
     }
@@ -368,6 +445,59 @@ public final class LauncherModule {
             if (v != null && v.isAttachedToWindow()) {
                 v.invalidate();
             }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 0b. COLOROS 17 TOUCH SPOTLIGHT FOR DOCK & FOLDERS (via Launcher DragLayer)
+    // -------------------------------------------------------------------------
+    private final int[] spotlightHitLoc = new int[2];
+    private final Set<View> spotlightPressedViews = Collections.newSetFromMap(new WeakHashMap<>());
+
+    private void hookCouiTouchSpotlight(XposedModule module, ClassLoader loader) {
+        String[] dragLayerNames = {
+                "com.android.launcher3.dragndrop.OplusDragLayer",
+                "com.android.launcher3.dragndrop.DragLayer"
+        };
+        for (String name : dragLayerNames) {
+            Class<?> cls = findClass(loader, name);
+            if (cls == null) continue;
+            Method dt = findDeclaredMethod(cls, "dispatchTouchEvent", MotionEvent.class);
+            if (dt == null) continue;
+            hooks.add(module.hook(dt).intercept(chain -> {
+                try {
+                    LauncherSettings.Config c = config;
+                    if (c.glassEnabled() && c.glassStyle() == PanelSettings.LiquidGlass.STYLE_COUI_GLASS
+                            && chain.getArg(0) instanceof MotionEvent ev) {
+                        int action = ev.getActionMasked();
+                        float rawX = ev.getRawX();
+                        float rawY = ev.getRawY();
+                        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
+                            for (View v : new ArrayList<>(trackedGlassViews)) {
+                                if (v == null || !v.isAttachedToWindow() || !v.isShown()) continue;
+                                v.getLocationOnScreen(spotlightHitLoc);
+                                float lx = rawX - spotlightHitLoc[0];
+                                float ly = rawY - spotlightHitLoc[1];
+                                if (lx >= 0f && ly >= 0f && lx <= v.getWidth() && ly <= v.getHeight()) {
+                                    spotlightPressedViews.add(v);
+                                    LiquidGlassEngine.TouchSpotlight.onLocalTouch(v, action, lx, ly);
+                                } else if (spotlightPressedViews.remove(v)) {
+                                    LiquidGlassEngine.TouchSpotlight.onLocalTouch(v, MotionEvent.ACTION_UP, lx, ly);
+                                }
+                            }
+                        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                            for (View v : new ArrayList<>(spotlightPressedViews)) {
+                                if (v != null) {
+                                    LiquidGlassEngine.TouchSpotlight.onLocalTouch(v, action, 0f, 0f);
+                                }
+                            }
+                            spotlightPressedViews.clear();
+                        }
+                    }
+                } catch (Throwable ignored) {}
+                return chain.proceed();
+            }));
+            break;
         }
     }
 
@@ -955,6 +1085,7 @@ public final class LauncherModule {
                                 painter = new LiquidGlassEngine.GlassShaderPainter();
                                 canvasFolderPainters.put(self, painter);
                             }
+                            if (chain.getArg(1) instanceof View cv) painter.setHostView(cv);
                             painter.draw(canvas, new RectF(r), rad, c.toFolderLiquidGlass(), dark, false, 0, 1f, true, false);
                             return null;
                         }
@@ -1156,6 +1287,10 @@ public final class LauncherModule {
 
                 syncNativeViewRadius(bgv, r);
                 if (bgv.getClipToOutline()) bgv.setClipToOutline(false);
+                try {
+                    Method setBgBlur = bgv.getClass().getMethod("setBackgroundBlurRadius", int.class);
+                    setBgBlur.invoke(bgv, 0);
+                } catch (Throwable ignored) {}
 
                 if (loggedFolderViews.add(bgv)) {
                     boolean hasDraw = findDeclaredMethod(bgv.getClass(), "draw", Canvas.class) != null;
@@ -1483,6 +1618,7 @@ public final class LauncherModule {
         private final LiquidGlassEngine.GlassShaderPainter painter = new LiquidGlassEngine.GlassShaderPainter();
         private final RectF wallpaperCrop = new RectF();
         private final int[] screenLoc = new int[2];
+        private final float[] spotOut = new float[4];
         private final RectF rect = new RectF();
         private final Drawable savedBackground;
         private final Drawable savedForeground;
@@ -1620,12 +1756,14 @@ public final class LauncherModule {
                 if (view.getForeground() != this) view.setForeground(this);
             }
 
-            // Keep COUI Glass on its exact original COUI 17 pipeline (hardwareBlur + COUI17_SHADOW_EDGE_AGSL)!
-            // Use CherryPick wallpaper-refracting Kyant Liquid Glass for Liquid Glass & all other styles.
-            boolean isCouiStyle = glass.style() == PanelSettings.LiquidGlass.STYLE_COUI_GLASS;
-            boolean hasCherryBackdrop = usesUnifiedBackgroundPipeline() && !isCouiStyle
-                    && CherryPickWallpaperEngine.getBlurredWallpaper(view.getContext(), glass.blurPercent()) != null;
-            boolean wantHwBlur = !hasCherryBackdrop && allowBlur && blurPx > 0
+            if (usesUnifiedBackgroundPipeline()) {
+                CherryPickWallpaperEngine.getBlurredWallpaper(view.getContext(), Math.max(32, glass.blurPercent()));
+                if (hardwareBlur != null) {
+                    disposeHardwareBlur(view);
+                }
+                return;
+            }
+            boolean wantHwBlur = allowBlur && blurPx > 0
                     && role != Role.CARD && role != Role.POPUP && view.isAttachedToWindow();
             if (wantHwBlur) {
                 if (forceBlurRebuild && hardwareBlur != null) {
@@ -1738,15 +1876,27 @@ public final class LauncherModule {
             // Android's GPU RenderThread composites parent alpha automatically; skipping painter.draw()
             // records an EMPTY RenderNode display list, causing Dock & Folders to stay invisible after unlock!
             // Only BackgroundBlurDrawable (SurfaceFlinger window blur) is gated by live Launcher state.
-            boolean allowHwBlur = canvas.isHardwareAccelerated() && !sLauncherStopped && !isLauncherInOverviewOrAllApps();
+            boolean hostTransforming = false;
+            if (host != null && usesUnifiedBackgroundPipeline()) {
+                if (host.getScaleX() < 0.985f || host.getAlpha() < 0.94f) hostTransforming = true;
+                android.view.ViewParent p = host.getParent();
+                int hops = 0;
+                while (!hostTransforming && p instanceof View pv && hops < 4) {
+                    if (pv.getScaleX() < 0.985f || pv.getAlpha() < 0.94f) hostTransforming = true;
+                    p = pv.getParent();
+                    hops++;
+                }
+            }
+            boolean allowHwBlur = canvas.isHardwareAccelerated() && !sLauncherStopped && !isLauncherInOverviewOrAllApps() && !hostTransforming;
             if (usesUnifiedBackgroundPipeline()) {
                 // 1. PRIMARY ENGINE (CherryPick-Icons 0.3.4 Port for OOS15):
                 //    True Wallpaper-Refracting Kyant AGSL Liquid Glass with RGB dispersion, bloom & 4-corner rim!
                 //    Zero SurfaceFlinger ghost blur in Recents, zero screen-off/on flicker, works at ANY corner radius!
                 boolean isCouiStyle = glass.style() == PanelSettings.LiquidGlass.STYLE_COUI_GLASS;
                 boolean cherryDrawn = false;
-                if (!isCouiStyle && host != null && canvas.isHardwareAccelerated()) {
-                    Bitmap wp = CherryPickWallpaperEngine.getBlurredWallpaper(host.getContext(), glass.blurPercent());
+                if (host != null && canvas.isHardwareAccelerated()) {
+                    int blurPct = isCouiStyle ? Math.max(38, glass.blurPercent()) : glass.blurPercent();
+                    Bitmap wp = CherryPickWallpaperEngine.getBlurredWallpaper(host.getContext(), blurPct);
                     if (wp != null && !wp.isRecycled() && CherryPickWallpaperEngine.resolveViewScreenOrigin(host, screenLoc)) {
                         android.util.DisplayMetrics dm = host.getResources().getDisplayMetrics();
                         float sx = screenLoc[0] + rect.left;
@@ -1754,47 +1904,41 @@ public final class LauncherModule {
                         CherryPickWallpaperEngine.mapScreenRectToCrop(
                                 wp, dm.widthPixels, dm.heightPixels,
                                 sx, sy, sx + rect.width(), sy + rect.height(), wallpaperCrop);
-                        cherryDrawn = cherryLens.draw(canvas, rect, drawR, wp, wallpaperCrop, null, glass, darkSurface, 0.99f, false);
+                        if (isCouiStyle) {
+                            LiquidGlassEngine.TouchSpotlight.resolve(host, rect.width(), rect.height(), spotOut);
+                            painter.setSpotlight(spotOut[0] - rect.left, spotOut[1] - rect.top, spotOut[2], spotOut[3]);
+                            cherryDrawn = painter.drawCouiWithBackdrop(canvas, rect, drawR, wp, wallpaperCrop, glass, darkSurface, 0.99f);
+                        } else {
+                            cherryDrawn = cherryLens.draw(canvas, rect, drawR, wp, wallpaperCrop, null, glass, darkSurface, 0.99f, false);
+                        }
                         if (cherryDrawn && hardwareBlur != null && lastBlurPx > 0) {
                             zeroHardwareBlur();
                         }
                     }
                 }
 
-                // 2. GRACEFUL FALLBACK (only while wallpaper loads on first ~20ms or software DragView snapshot):
                 if (!cherryDrawn) {
-                    if (!allowHwBlur) {
-                        if (hardwareBlur != null && lastBlurPx > 0) zeroHardwareBlur();
+                    if (hardwareBlur != null) disposeHardwareBlur(host);
+                    if (host != null) painter.setHostView(host);
+                    if (host != null && glass.style() == PanelSettings.LiquidGlass.STYLE_COUI_GLASS) {
+                        LiquidGlassEngine.TouchSpotlight.resolve(host, rect.width(), rect.height(), spotOut);
+                        painter.setSpotlight(spotOut[0] - rect.left, spotOut[1] - rect.top, spotOut[2], spotOut[3]);
                     } else {
-                        if (host != null && host.isAttachedToWindow() && (hardwareBlur == null || blurEpoch != sSurfaceEpoch)) {
-                            ensureSurfaceBindings(host, true, blurEpoch != sSurfaceEpoch);
-                        } else if (hardwareBlur != null && lastBlurPx == 0 && host != null) {
-                            float density = host.getResources().getDisplayMetrics().density;
-                            int blurPx = LiquidGlassEngine.computeLauncherBlurRadiusPx(glass, density);
-                            if (blurPx > 0) {
-                                hardwareBlur.setVisible(true, false);
-                                LiquidGlassEngine.updateHardwareBlurDrawable(hardwareBlur, blurPx, drawR, Color.TRANSPARENT);
-                                hardwareBlur.setAlpha(255);
-                                lastBlurPx = blurPx;
-                                lastBlurCorner = drawR;
-                            }
-                        }
-                        if (hardwareBlur != null && lastBlurPx > 0) {
-                            if (Math.abs(drawR - lastBlurCorner) > 0.5f) {
-                                lastBlurCorner = drawR;
-                                LiquidGlassEngine.updateHardwareBlurDrawable(hardwareBlur, lastBlurPx, drawR, Color.TRANSPARENT);
-                            }
-                            hardwareBlur.setBounds(
-                                    Math.round(rect.left), Math.round(rect.top),
-                                    Math.round(rect.right), Math.round(rect.bottom));
-                            hardwareBlur.draw(canvas);
-                        }
+                        painter.setSpotlight(0f, 0f, 0f, 0f);
                     }
                     painter.draw(canvas, rect, drawR, glass, darkSurface, false, 0, 0.96f, true, false);
                 }
             } else if (role == Role.CARD) {
+                if (host != null) painter.setHostView(host);
                 painter.drawRimOnly(canvas, rect, drawR, glass, darkSurface, 0.86f);
             } else {
+                if (host != null) painter.setHostView(host);
+                if (host != null && glass.style() == PanelSettings.LiquidGlass.STYLE_COUI_GLASS) {
+                    LiquidGlassEngine.TouchSpotlight.resolve(host, rect.width(), rect.height(), spotOut);
+                    painter.setSpotlight(spotOut[0] - rect.left, spotOut[1] - rect.top, spotOut[2], spotOut[3]);
+                } else {
+                    painter.setSpotlight(0f, 0f, 0f, 0f);
+                }
                 painter.draw(canvas, rect, drawR, glass, darkSurface, false, 0, 0.92f, true, false);
             }
         }

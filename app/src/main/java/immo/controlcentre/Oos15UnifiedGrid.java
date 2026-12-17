@@ -405,10 +405,31 @@ final class Oos15UnifiedGrid {
             Method updateScrim = sc.getDeclaredMethod("updateScrimColor", View.class, float.class, int.class);
             hooks.add(module.hook(updateScrim).intercept(chain -> {
                 try {
-                    PanelSettings.BackgroundBlur cfg = bgBlurConfig;
-                    if (cfg != null && cfg.enabled() && cfg.scrimOpacityPercent() != 100 && isAnySessionExpanded() && chain.getArg(1) instanceof Float orig) {
-                        float scaled = Math.max(0f, Math.min(1f, orig * (cfg.scrimOpacityPercent() / 100f)));
-                        return chain.proceed(new Object[]{chain.getArg(0), scaled, chain.getArg(2)});
+                    if (isAnySessionRelevant() && chain.getArg(1) instanceof Float orig) {
+                        PanelSettings.BackgroundBlur cfg = bgBlurConfig;
+                        float scaled = orig;
+                        int tintArg = chain.getArg(2) instanceof Integer ti ? ti : 0;
+                        boolean modified = false;
+                        // Fix Light Mode over-white wash on Control Centre & Notification Shade!
+                        View scrimView = chain.getArg(0) instanceof View sv ? sv : null;
+                        boolean isLightMode = scrimView != null && !LiquidGlassEngine.isDarkMode(scrimView.getContext());
+                        if (isLightMode && orig > 0.20f) {
+                            int rC = Color.red(tintArg), gC = Color.green(tintArg), bC = Color.blue(tintArg);
+                            boolean isLightTint = (rC + gC + bC) > 460;
+                            if (isLightTint) {
+                                // Replace washed-out white scrim with gentle neutral cool-grey veil so wallpaper & tiles stay crisp!
+                                scaled = Math.min(orig * 0.38f, 0.28f);
+                                tintArg = Color.rgb(32, 38, 52);
+                                modified = true;
+                            }
+                        }
+                        if (cfg != null && cfg.enabled() && cfg.scrimOpacityPercent() != 100) {
+                            scaled = Math.max(0f, Math.min(1f, scaled * (cfg.scrimOpacityPercent() / 100f)));
+                            modified = true;
+                        }
+                        if (modified) {
+                            return chain.proceed(new Object[]{chain.getArg(0), scaled, tintArg});
+                        }
                     }
                 } catch (Throwable ignored) {}
                 return chain.proceed();
@@ -676,11 +697,13 @@ final class Oos15UnifiedGrid {
         void onExpandingStarted() {
             if (!active) return;
             if (scroll.getVisibility() != View.VISIBLE) scroll.setVisibility(View.VISIBLE);
+            if (root != null) WallpaperBackdropCache.checkWallpaperIdChanged(root.getContext());
             grid.setGlassBlurFraction(1f);
             syncBottomButtonsGlass();
         }
 
         void onCollapsed() {
+            CouiFlashlightDetailOverlay.dismissActive();
             grid.setBrightnessMirrorActive(false);
             grid.setGlassBlurFraction(0f);
             scroll.setAlpha(0f);
@@ -1040,7 +1063,7 @@ final class Oos15UnifiedGrid {
 
                 boolean visible = root.isShown() && (editing || (containerArea.isShown() && readExpandedFraction() > 0.005f));
                 grid.setListening(visible);
-                tiltTracker.setActive(visible && liquidGlass.enabled() && liquidGlass.edgeLighting() && liquidGlass.tiltReactive() && !liquidGlass.lowPerformanceMode());
+                tiltTracker.setActive(visible && !editing && liquidGlass.enabled() && liquidGlass.edgeLighting() && liquidGlass.tiltReactive() && !liquidGlass.lowPerformanceMode());
                 syncBottomButtonsGlass();
                 syncChromeExtras(visible && !editing);
                 reportStatus(editing ? "editing" : "active");
@@ -1153,7 +1176,7 @@ final class Oos15UnifiedGrid {
                 View dragTip = (View) readField(api.fCustDragTip, customizerView);
                 View countTip = (View) readField(api.fCustTileCountTip, customizerView);
 
-                if (editing) {
+                if (editing || active) {
                     if (rvHighlight != null) rvHighlight.setVisibility(View.INVISIBLE);
                     if (rvTop != null) rvTop.setVisibility(View.INVISIBLE);
                     if (indTop != null) indTop.setVisibility(View.INVISIBLE);
@@ -1423,6 +1446,7 @@ final class Oos15UnifiedGrid {
         }
 
         private void deactivate() {
+            LiquidGlassEngine.setEditModePaused(false);
             tiltTracker.setActive(false);
             ownerGrid.slidersGlassActive = false;
             if (!active) return;
@@ -1766,10 +1790,11 @@ final class Oos15UnifiedGrid {
         void setGlassMode(boolean enabled, View glassBackdrop, boolean blackInk) {
             this.linkedGlass = enabled ? glassBackdrop : null;
             this.forceBlackInk = blackInk;
-            if (this.glassMode != enabled) {
-                this.glassMode = enabled;
+            boolean changed = this.glassMode != enabled;
+            this.glassMode = enabled;
+            if (changed || enabled) {
                 applySliderTrackTransparency(enabled);
-                slider.setAlpha(1f);
+                if (enabled) slider.setAlpha(1f);
             }
             updateTransformSyncListener();
             if (!enabled && glassBackdrop != null) {
@@ -1784,54 +1809,152 @@ final class Oos15UnifiedGrid {
         private int savedInactivePaintAlpha = -1;
         private boolean savedStrokeFlag;
         private boolean seekBarReflectInitialized;
+        private final List<Field> cachedSliderBgDrawableFields = new ArrayList<>();
+        private final List<Field> cachedSeekBarBgPaintFields = new ArrayList<>();
+        private final List<Field> cachedSeekBarBgDrawableFields = new ArrayList<>();
+        private final List<Field> cachedSeekBarBgColorFields = new ArrayList<>();
         private Field fBaseMixColorDrawable;
         private Field fInactiveTrackPaint;
         private Field fShowBackgroundStroke;
 
         private void initSeekBarReflection() {
-            if (seekBarReflectInitialized || seekBar == null) return;
+            if (seekBarReflectInitialized) return;
             seekBarReflectInitialized = true;
+
+            // Scan slider container (e.g. OplusToggleSliderView.mToggleBackground, ViewBlurProxy)
+            Class<?> sCls = slider.getClass();
+            while (sCls != null && sCls != View.class && sCls != Object.class) {
+                for (Field f : sCls.getDeclaredFields()) {
+                    String fn = f.getName().toLowerCase();
+                    if (Drawable.class.isAssignableFrom(f.getType())
+                            && (fn.contains("background") || fn.contains("bg") || fn.contains("mask"))) {
+                        f.setAccessible(true);
+                        cachedSliderBgDrawableFields.add(f);
+                    }
+                }
+                sCls = sCls.getSuperclass();
+            }
+
+            if (seekBar == null) return;
             Class<?> cls = seekBar.getClass();
-            while (cls != null && cls != Object.class) {
-                try {
-                    if (fBaseMixColorDrawable == null) {
-                        Field f = cls.getDeclaredField("baseMixColorDrawable");
+            while (cls != null && cls != View.class && cls != Object.class) {
+                for (Field f : cls.getDeclaredFields()) {
+                    String exact = f.getName();
+                    String fn = exact.toLowerCase();
+                    if ("baseMixColorDrawable".equals(exact) && fBaseMixColorDrawable == null) {
                         f.setAccessible(true);
                         fBaseMixColorDrawable = f;
-                    }
-                } catch (NoSuchFieldException ignored) {}
-                try {
-                    if (fInactiveTrackPaint == null) {
-                        Field f = cls.getDeclaredField("inactiveTrackPaint");
+                    } else if ("inactiveTrackPaint".equals(exact) && fInactiveTrackPaint == null) {
                         f.setAccessible(true);
                         fInactiveTrackPaint = f;
-                    }
-                } catch (NoSuchFieldException ignored) {}
-                try {
-                    if (fShowBackgroundStroke == null) {
-                        Field f = cls.getDeclaredField("showBackgroundStroke");
+                    } else if ("showBackgroundStroke".equals(exact) && fShowBackgroundStroke == null) {
                         f.setAccessible(true);
                         fShowBackgroundStroke = f;
                     }
-                } catch (NoSuchFieldException ignored) {}
+                    if (fn.contains("background") || fn.contains("inactive")) {
+                        if (Paint.class.isAssignableFrom(f.getType())) {
+                            f.setAccessible(true);
+                            cachedSeekBarBgPaintFields.add(f);
+                        } else if (Drawable.class.isAssignableFrom(f.getType())) {
+                            f.setAccessible(true);
+                            cachedSeekBarBgDrawableFields.add(f);
+                        } else if (f.getType() == int.class && fn.contains("color")) {
+                            f.setAccessible(true);
+                            cachedSeekBarBgColorFields.add(f);
+                        }
+                    }
+                }
                 cls = cls.getSuperclass();
             }
         }
 
+        private void stripIntermediateChildBackgrounds(View root, int alpha) {
+            if (root == null) return;
+            Drawable bg = root.getBackground();
+            if (bg != null && bg.getAlpha() != alpha) {
+                bg.mutate().setAlpha(alpha);
+            }
+            if (root instanceof ViewGroup vg) {
+                for (int i = 0; i < vg.getChildCount(); i++) {
+                    View ch = vg.getChildAt(i);
+                    if (ch != null && !(ch instanceof android.widget.ImageView)) {
+                        stripIntermediateChildBackgrounds(ch, alpha);
+                    }
+                }
+            }
+        }
+
+        /**
+         * Fast, zero-allocation guard called before every dispatchDraw when glassMode is ON:
+         * permanently prevents OOS 15 from restoring its dark opaque slider track after theme,
+         * night/day, AOD, or blur-state updates!
+         */
+        private void enforceSliderGlassNow() {
+            if (!glassMode) return;
+            initSeekBarReflection();
+            stripIntermediateChildBackgrounds(slider, 0);
+            try {
+                for (int i = 0; i < cachedSliderBgDrawableFields.size(); i++) {
+                    Object d = cachedSliderBgDrawableFields.get(i).get(slider);
+                    if (d instanceof Drawable dr && dr.getAlpha() != 0) dr.mutate().setAlpha(0);
+                }
+            } catch (Throwable ignored) {}
+
+            if (seekBar == null) return;
+            Drawable pd = seekBar.getProgressDrawable();
+            if (pd instanceof LayerDrawable ld) {
+                Drawable trackLayer = ld.findDrawableByLayerId(android.R.id.background);
+                if (trackLayer != null && trackLayer.getAlpha() != 0) trackLayer.mutate().setAlpha(0);
+                else if (trackLayer == null && ld.getNumberOfLayers() > 1) {
+                    Drawable d0 = ld.getDrawable(0);
+                    if (d0 != null && d0.getAlpha() != 0) d0.mutate().setAlpha(0);
+                }
+            }
+            try {
+                if (fBaseMixColorDrawable != null) {
+                    Object bmd = fBaseMixColorDrawable.get(seekBar);
+                    if (bmd instanceof Drawable d && d.getAlpha() != 0) d.setAlpha(0);
+                }
+                if (fInactiveTrackPaint != null) {
+                    Object p = fInactiveTrackPaint.get(seekBar);
+                    if (p instanceof Paint paint && paint.getAlpha() != 0) paint.setAlpha(0);
+                }
+                if (fShowBackgroundStroke != null && fShowBackgroundStroke.getBoolean(seekBar)) {
+                    fShowBackgroundStroke.setBoolean(seekBar, false);
+                }
+                for (int i = 0; i < cachedSeekBarBgPaintFields.size(); i++) {
+                    Object po = cachedSeekBarBgPaintFields.get(i).get(seekBar);
+                    if (po instanceof Paint p && p.getAlpha() != 0) p.setAlpha(0);
+                }
+                for (int i = 0; i < cachedSeekBarBgDrawableFields.size(); i++) {
+                    Object dro = cachedSeekBarBgDrawableFields.get(i).get(seekBar);
+                    if (dro instanceof Drawable dr && dr.getAlpha() != 0) dr.mutate().setAlpha(0);
+                }
+                for (int i = 0; i < cachedSeekBarBgColorFields.size(); i++) {
+                    Field cf = cachedSeekBarBgColorFields.get(i);
+                    if (cf.getInt(seekBar) != Color.TRANSPARENT) cf.setInt(seekBar, Color.TRANSPARENT);
+                }
+            } catch (Throwable ignored) {}
+        }
+
         private void applySliderTrackTransparency(boolean glassOn) {
             int alpha = glassOn ? 0 : 255;
-            Drawable bg = slider.getBackground();
-            if (bg != null) bg.mutate().setAlpha(alpha);
+            initSeekBarReflection();
+            stripIntermediateChildBackgrounds(slider, alpha);
+            try {
+                for (int i = 0; i < cachedSliderBgDrawableFields.size(); i++) {
+                    Object d = cachedSliderBgDrawableFields.get(i).get(slider);
+                    if (d instanceof Drawable dr) dr.mutate().setAlpha(alpha);
+                }
+            } catch (Throwable ignored) {}
+
             if (seekBar != null) {
-                Drawable sbBg = seekBar.getBackground();
-                if (sbBg != null) sbBg.mutate().setAlpha(alpha);
                 Drawable pd = seekBar.getProgressDrawable();
                 if (pd instanceof LayerDrawable ld) {
                     Drawable trackLayer = ld.findDrawableByLayerId(android.R.id.background);
                     if (trackLayer != null) trackLayer.mutate().setAlpha(alpha);
                     else if (ld.getNumberOfLayers() > 1) ld.getDrawable(0).mutate().setAlpha(alpha);
                 }
-                initSeekBarReflection();
                 try {
                     if (fBaseMixColorDrawable != null) {
                         Object bmd = fBaseMixColorDrawable.get(seekBar);
@@ -1857,28 +1980,18 @@ final class Oos15UnifiedGrid {
                             fShowBackgroundStroke.setBoolean(seekBar, savedStrokeFlag);
                         }
                     }
-                    Class<?> sc = seekBar.getClass();
-                    while (sc != null && sc != View.class && sc != Object.class) {
-                        for (Field f : sc.getDeclaredFields()) {
-                            String fn = f.getName().toLowerCase();
-                            if (fn.contains("background") || fn.contains("inactive")) {
-                                f.setAccessible(true);
-                                if (Paint.class.isAssignableFrom(f.getType())) {
-                                    Object po = f.get(seekBar);
-                                    if (po instanceof Paint p) {
-                                        p.setAlpha(glassOn ? 0 : 255);
-                                    }
-                                } else if (Drawable.class.isAssignableFrom(f.getType())) {
-                                    Object drObj = f.get(seekBar);
-                                    if (drObj instanceof Drawable dr) {
-                                        dr.mutate().setAlpha(glassOn ? 0 : 255);
-                                    }
-                                } else if (f.getType() == int.class && fn.contains("color") && glassOn) {
-                                    f.setInt(seekBar, Color.TRANSPARENT);
-                                }
-                            }
+                    for (int i = 0; i < cachedSeekBarBgPaintFields.size(); i++) {
+                        Object po = cachedSeekBarBgPaintFields.get(i).get(seekBar);
+                        if (po instanceof Paint p) p.setAlpha(alpha);
+                    }
+                    for (int i = 0; i < cachedSeekBarBgDrawableFields.size(); i++) {
+                        Object dro = cachedSeekBarBgDrawableFields.get(i).get(seekBar);
+                        if (dro instanceof Drawable dr) dr.mutate().setAlpha(alpha);
+                    }
+                    if (glassOn) {
+                        for (int i = 0; i < cachedSeekBarBgColorFields.size(); i++) {
+                            cachedSeekBarBgColorFields.get(i).setInt(seekBar, Color.TRANSPARENT);
                         }
-                        sc = sc.getSuperclass();
                     }
                 } catch (IllegalAccessException | RuntimeException ignored) {}
                 seekBar.invalidate();
@@ -2050,7 +2163,16 @@ final class Oos15UnifiedGrid {
             }
         }
 
+        @Override protected void onConfigurationChanged(android.content.res.Configuration newConfig) {
+            super.onConfigurationChanged(newConfig);
+            if (glassMode) {
+                enforceSliderGlassNow();
+                post(this::enforceSliderGlassNow);
+            }
+        }
+
         @Override protected void dispatchDraw(Canvas canvas) {
+            if (glassMode) enforceSliderGlassNow();
             syncGlassTransformNow();
             super.dispatchDraw(canvas);
             if (showPercentage && seekBar != null && getWidth() > 0 && getHeight() > 0) {

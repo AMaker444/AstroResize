@@ -39,6 +39,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
@@ -196,7 +197,7 @@ final class TileGrid extends ViewGroup {
         Set<String> grouped = new HashSet<>();
         for (var entry : folders.entrySet()) {
             List<String> members = entry.getValue().stream().filter(id -> !grouped.contains(id)
-                    && sources.stream().anyMatch(source -> source.id().equals(id) && (source instanceof NativeTile || source instanceof Oos15TileAdapter))).toList();
+                    && sources.stream().anyMatch(source -> source.id().equals(id) && (source instanceof NativeTile || source instanceof Oos15TileAdapter))).collect(Collectors.toList());
             boolean open = openFolder != null && openFolder.folder.source.id().equals(entry.getKey());
             if (!open && members.size() < 2) continue;
             grouped.addAll(members);
@@ -330,6 +331,7 @@ final class TileGrid extends ViewGroup {
         closeFolder();
         cancelGesture();
         editing = enabled;
+        LiquidGlassEngine.setEditModePaused(enabled);
         for (TileView view : tiles.values()) {
             if (!enabled) view.cancelMotion();
             view.updateAccessibility();
@@ -415,6 +417,9 @@ final class TileGrid extends ViewGroup {
         liquidGlass = cfg;
         for (TileView view : tiles.values()) {
             view.syncLiquidGlass();
+            if (view.nativeView instanceof FolderPreview preview) {
+                preview.syncThumbnailsGlass();
+            }
         }
         if (openFolder != null) openFolder.syncLiquidGlass();
         invalidate();
@@ -1169,7 +1174,7 @@ final class TileGrid extends ViewGroup {
 
     private List<TileView> folderMembers(String id) {
         return folders.getOrDefault(id, List.of()).stream().map(tiles::get)
-                .filter(view -> view != null && (view.source instanceof NativeTile || view.source instanceof Oos15TileAdapter)).toList();
+                .filter(view -> view != null && (view.source instanceof NativeTile || view.source instanceof Oos15TileAdapter)).collect(Collectors.toList());
     }
 
     private void groupTiles(TileView target, TileView dragged) {
@@ -1186,8 +1191,8 @@ final class TileGrid extends ViewGroup {
             folders.put(id, members);
         } else {
             id = "folder:" + java.util.UUID.randomUUID();
-            List<TileView> remaining = views.stream().filter(view -> view != dragged).toList();
-            List<TileLayout.Cell> cells = remaining.stream().map(view -> view.cell).toList();
+            List<TileView> remaining = views.stream().filter(view -> view != dragged).collect(Collectors.toList());
+            List<TileLayout.Cell> cells = remaining.stream().map(view -> view.cell).collect(Collectors.toList());
             List<TileLayout.Cell> placement = layout.createFolder(cells, target.cell, dragged.cell);
             if (placement == null) return;
             for (int i = 0; i < remaining.size(); i++) {
@@ -1232,7 +1237,7 @@ final class TileGrid extends ViewGroup {
     }
 
     private void showFolder(TileView folder) {
-        if (locked || isDeviceLocked.getAsBoolean()) return;
+        if (editing && isDeviceLocked.getAsBoolean()) return;
         closeFolder();
         List<TileView> members = folderMembers(folder.source.id());
         if (members.size() < 2) return;
@@ -1325,6 +1330,7 @@ final class TileGrid extends ViewGroup {
                 }
             };
             folderGlassBg = new LiquidGlassEngine.GlassBackdropView(getContext());
+            folderGlassBg.setOpenFolderBackdrop(true);
             folderGlassBg.setVisibility(liquidGlass.enabled() ? VISIBLE : GONE);
             backdrop.addView(folderGlassBg, new FrameLayout.LayoutParams(-1, -1));
             backdrop.setWillNotDraw(false);
@@ -1386,6 +1392,7 @@ final class TileGrid extends ViewGroup {
 
         private void prepareMemberRenderer(TileView member) {
             member.syncRenderer(memberSpan);
+            member.syncLiquidGlass();
             if (memberSpan.equals(TileLayout.Span.SMALL)) return;
             View compact = member.obtainRenderer(TileLayout.SIZES.indexOf(TileLayout.Span.SMALL));
             if (compact != null) {
@@ -1616,7 +1623,7 @@ final class TileGrid extends ViewGroup {
 
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            scrim.setColor(Math.round((drop == null ? 95 : 18) * clampedProgress(progress)) << 24);
+            scrim.setColor(Math.round((drop == null ? 156 : 24) * clampedProgress(progress)) << 24);
             canvas.drawRect(0, 0, getWidth(), getHeight(), scrim);
             if (drop != null) {
                 TileGrid.this.getLocationOnScreen(location);
@@ -1791,7 +1798,7 @@ final class TileGrid extends ViewGroup {
             }
             String id = folder.source.id();
             List<String> stored = new ArrayList<>(folders.get(id));
-            List<String> ordered = members.stream().map(member -> member.source.id()).toList();
+            List<String> ordered = members.stream().map(member -> member.source.id()).collect(Collectors.toList());
             int index = 0;
             for (int i = 0; i < stored.size(); i++) {
                 if (ordered.contains(stored.get(i))) stored.set(i, ordered.get(index++));
@@ -1921,7 +1928,7 @@ final class TileGrid extends ViewGroup {
         FolderPreview(String id) {
             super(TileGrid.this.getContext());
             this.id = id;
-            List<TileView> members = folderMembers(id).stream().limit(FOLDER_PREVIEW_COUNT).toList();
+            List<TileView> members = folderMembers(id).stream().limit(FOLDER_PREVIEW_COUNT).collect(Collectors.toList());
             nativeTile = !members.isEmpty() && members.get(0).source instanceof NativeTile nt ? nt : null;
             surface = nativeTile == null ? null : nativeTile.createSquareSurface();
             if (surface != null) addView(surface, new FrameLayout.LayoutParams(-1, -1));
@@ -1938,7 +1945,7 @@ final class TileGrid extends ViewGroup {
         }
 
         void syncMembers() {
-            List<TileView> members = folderMembers(id).stream().limit(FOLDER_PREVIEW_COUNT).toList();
+            List<TileView> members = folderMembers(id).stream().limit(FOLDER_PREVIEW_COUNT).collect(Collectors.toList());
             for (String key : List.copyOf(thumbnails.keySet())) {
                 Thumbnail current = thumbnails.get(key);
                 if (members.stream().noneMatch(member -> member.source == current.tile())) {
@@ -1965,8 +1972,17 @@ final class TileGrid extends ViewGroup {
                             : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
                 }
             }
+            syncThumbnailsGlass();
             expand.bringToFront();
             requestLayout();
+        }
+
+        void syncThumbnailsGlass() {
+            for (Thumbnail thumbnail : thumbnails.values()) {
+                if (thumbnail.tile() instanceof Oos15TileAdapter oosTile) {
+                    oosTile.applyFolderThumbnailAppearance(thumbnail.view(), liquidGlass);
+                }
+            }
         }
 
         View quickAnchor(String spec) {
@@ -1989,7 +2005,12 @@ final class TileGrid extends ViewGroup {
 
         void updateThumbnail(String spec) {
             Thumbnail thumbnail = thumbnails.get(spec);
-            if (thumbnail != null) thumbnail.tile().updateView(thumbnail.view());
+            if (thumbnail != null) {
+                thumbnail.tile().updateView(thumbnail.view());
+                if (thumbnail.tile() instanceof Oos15TileAdapter oosTile) {
+                    oosTile.applyFolderThumbnailAppearance(thumbnail.view(), liquidGlass);
+                }
+            }
         }
 
         void release() {
@@ -2535,7 +2556,7 @@ final class TileGrid extends ViewGroup {
                 controlGestureLocked = false;
                 TileView tile = grid().at(event.getX() + getScrollX(), event.getY());
                 draggableControl = !grid.editing && tile != null
-                        && (!grid.isDeviceLocked.getAsBoolean() || tile.source.nativeTouchOnKeyguard())
+                        && true
                         && (tile.source instanceof NativeWidgets.Slider
                         || tile.source instanceof Oos15UnifiedGrid.StockSliderSource
                         || (tile.source instanceof NativeWidgets.Media || tile.source instanceof Oos15MediaBridge)
@@ -2926,18 +2947,19 @@ final class TileGrid extends ViewGroup {
             verticalContent.addView(removeHandle, new FrameLayout.LayoutParams(-1, -1));
             setFocusable(true);
             setOnClickListener(v -> {
-                if (isDeviceLocked.getAsBoolean()) {
-                    if (!source.nativeTouchOnKeyguard()) requestUnlock.run();
-                } else if (!editing && state != null && state.state() != 0) {
+                if (!editing && state != null && state.state() != 0) {
                     source.click(nativeView != null && source instanceof NativeTile ? nativeView : v);
                 }
             });
             setOnLongClickListener(v -> {
-                if (isDeviceLocked.getAsBoolean()) {
-                    if (!source.nativeTouchOnKeyguard()) requestUnlock.run();
-                    return true;
+                if (editing || state == null) return false;
+                String sid = source.id() != null ? source.id().toLowerCase(java.util.Locale.ROOT) : "";
+                if (liquidGlass.enabled() && (sid.contains("flashlight") || sid.contains("torch"))) {
+                    if (folderHost != null && CouiFlashlightDetailOverlay.show(v, folderHost)) {
+                        return true;
+                    }
                 }
-                if (editing || state == null || !state.longClick()) return false;
+                if (!state.longClick()) return false;
                 source.longClick(nativeView != null && source instanceof NativeTile ? nativeView : v);
                 return true;
             });
@@ -3191,7 +3213,7 @@ final class TileGrid extends ViewGroup {
         }
 
         @Override public boolean onInterceptTouchEvent(MotionEvent event) {
-            return isDeviceLocked.getAsBoolean() && !source.nativeTouchOnKeyguard()
+            return false && isDeviceLocked.getAsBoolean() && !source.nativeTouchOnKeyguard()
                     || !usesNativeTouch() || super.onInterceptTouchEvent(event);
         }
 
@@ -3320,8 +3342,15 @@ final class TileGrid extends ViewGroup {
             grip.followCorner(Math.max(dp(2), corner));
         }
 
+        @Override public boolean dispatchTouchEvent(MotionEvent event) {
+            if (!editing && liquidGlass.enabled() && liquidGlass.style() == PanelSettings.LiquidGlass.STYLE_COUI_GLASS) {
+                glassBackdrop.onHostTouch(event);
+            }
+            return super.dispatchTouchEvent(event);
+        }
+
         @Override public boolean onTouchEvent(MotionEvent event) {
-            if (!isDeviceLocked.getAsBoolean() && !editing && state != null && state.secondary()
+            if (!editing && state != null && state.secondary()
                     && cell.span().equals(TileLayout.Span.WIDE)
                     && event.getActionMasked() == MotionEvent.ACTION_UP
                     && event.getX() >= getWidth() * .52f && isPressed()) {
@@ -3367,7 +3396,7 @@ final class TileGrid extends ViewGroup {
             boolean isMedia = source instanceof Oos15MediaBridge || source instanceof NativeWidgets.Media;
             boolean isSlider = source instanceof Oos15UnifiedGrid.StockSliderSource || source instanceof NativeWidgets.Slider;
             boolean allowedByCategory = isSlider ? liquidGlass.slidersGlass() : liquidGlass.ccTilesEnabled();
-            boolean on = liquidGlass.enabled() && allowedByCategory && !inFolderPanel;
+            boolean on = liquidGlass.enabled() && allowedByCategory;
             boolean active = state != null && (state.state() == 2 || state.state() == 101);
             if (source instanceof Oos15TileAdapter oosTile && nativeView != null) {
                 oosTile.applyLiquidGlass(nativeView, liquidGlass.enabled() ? liquidGlass : PanelSettings.DEFAULT_LIQUID_GLASS, active);
@@ -3404,7 +3433,7 @@ final class TileGrid extends ViewGroup {
         }
 
         private void drawFallback(Canvas canvas) {
-            if (liquidGlass.enabled() && !inFolderPanel) return;
+            if (liquidGlass.enabled()) return;
             float w = material.getWidth(), h = material.getHeight();
             if (w == 0 || h == 0) return;
             float radius = Math.min(w, h) * (.49f - .17f * Math.min(
@@ -3425,13 +3454,16 @@ final class TileGrid extends ViewGroup {
         }
 
         void updateGlassBlurFraction() {
-            if (!liquidGlass.enabled() || inFolderPanel) {
+            if (!liquidGlass.enabled()) {
                 glassBackdrop.setLiveBlurFraction(0f);
+                return;
+            }
+            if (inFolderPanel) {
+                glassBackdrop.setLiveBlurFraction(1f);
                 return;
             }
             boolean isBrightness = source instanceof Oos15UnifiedGrid.StockSliderSource
                     && source.id().endsWith("/brightness");
-            // Do NOT multiply by lastRowAlpha again (verticalContent already fades transitionAlpha natively!)
             float eff = (brightnessMirrorActive && !isBrightness) ? 0f : glassBlurFraction;
             glassBackdrop.setLiveBlurFraction(eff);
         }

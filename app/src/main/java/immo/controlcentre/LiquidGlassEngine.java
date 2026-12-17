@@ -2,6 +2,10 @@ package immo.controlcentre;
 
 import android.content.Context;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
+import android.graphics.BlendMode;
+import android.graphics.Shader;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
@@ -20,6 +24,7 @@ import android.hardware.SensorManager;
 import android.os.Build;
 import android.os.SystemClock;
 import android.util.Log;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewOutlineProvider;
 import android.view.ViewParent;
@@ -44,7 +49,14 @@ public final class LiquidGlassEngine {
             + "uniform float u_shadowArray[16];\n"
             + "uniform float u_edge;\n"
             + "uniform float u_edgeArray[16];\n"
+            + "uniform float u_optics;\n"
+            + "uniform float u_opticsArray[9];\n"
+            + "uniform float4 u_spotlight;\n"
             + "uniform float4 u_baseColor;\n"
+            + "uniform shader u_wallpaper;\n"
+            + "uniform float u_hasWallpaper;\n"
+            + "uniform float4 u_crop;\n"
+            + "uniform float u_rimOnly;\n"
             + "uniform float u_alpha;\n"
             + "\n"
             + "const float EPS = 1e-6;\n"
@@ -260,14 +272,82 @@ public final class LiquidGlassEngine {
             + "        lineFarSdf = pow(lineFarSdf, uRectLinePara1) * uRectLinePara2 + (1.0 - uRectLinePara2) * lineFarSdf;\n"
             + "    }\n"
             + "    float lineAlpha = clamp(lineNearAlpha * lineNearSdf + lineFarAlpha * lineFarSdf, 0.0, 1.0);\n"
-            + "    vec4 rectLineColor = vec4(uRectLineColor * lineAlpha, lineAlpha);\n"
-            + "    return vec4(color.rgb * (1.0 - rectLineColor.a) + rectLineColor.rgb, color.a * (1.0 - rectLineColor.a) + rectLineColor.a);\n"
+            + "    // ColorOS 17 BlurDrawableShaderStrokeStringKt: additive contour light mix (color.rgb + uRectLineColor)\n"
+            + "    vec3 additiveRgb = clamp(color.rgb + uRectLineColor * lineAlpha, 0.0, 1.0);\n"
+            + "    float outAlpha = clamp(color.a * (1.0 - lineAlpha) + lineAlpha, 0.0, 1.0);\n"
+            + "    return vec4(additiveRgb, outAlpha);\n"
+            + "}\n"
+            + "\n"
+            + "// ColorOS 17 BlurDrawableShaderOpticsStringKt: luminance-adaptive inner sheen with softLight dithering\n"
+            + "vec4 blendOptics(vec2 fragCoord, CommonDataRect rectData, vec4 color) {\n"
+            + "    vec4 opticsColor = vec4(u_opticsArray[0], u_opticsArray[1], u_opticsArray[2], u_opticsArray[3]);\n"
+            + "    float luma = dot(color.rgb / max(color.a, 0.001), vec3(0.2126, 0.7152, 0.0722));\n"
+            + "    float gray = clamp((luma - 0.6) * 1.6, 0.0, 1.0);\n"
+            + "    opticsColor.a = u_opticsArray[3] * (1.0 - gray) * (1.0 - gray);\n"
+            + "    if (opticsColor.a <= 0.001) return color;\n"
+            + "    vec2 posOptics = rectData.pos - vec2(u_opticsArray[4], u_opticsArray[5]);\n"
+            + "    vec2 halfOptics = rectData.halfSize * vec2(u_opticsArray[6], u_opticsArray[7]);\n"
+            + "    float spread = max(u_opticsArray[8], 1.0);\n"
+            + "    float rOpt = min(rectData.coner, min(halfOptics.x, halfOptics.y));\n"
+            + "    vec2 q = abs(posOptics) - halfOptics + vec2(rOpt);\n"
+            + "    float oSdf = min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - rOpt;\n"
+            + "    float val = smoothstep(spread, 0.0, oSdf);\n"
+            + "    float n = clamp((noise(fragCoord * 0.0127) - 0.5) * 0.01 + 0.5, 0.0, 1.0);\n"
+            + "    val = clamp(softLight(n, val), 0.0, 1.0);\n"
+            + "    float a = opticsColor.a * val;\n"
+            + "    vec3 rgb = clamp(color.rgb + opticsColor.rgb * a, 0.0, 1.0);\n"
+            + "    return vec4(rgb, clamp(color.a + a * 0.55, 0.0, 1.0));\n"
+            + "}\n"
+            + "\n"
+            + "// ColorOS 17 COUISpotLightEffect: finger-tracking radial spotlight + boosted nearby contour rim\n"
+            + "vec4 blendSpotlight(vec2 fragCoord, vec4 color, float d) {\n"
+            + "    if (u_spotlight.w <= 0.005 || u_spotlight.z <= 1.0) return color;\n"
+            + "    float dist = length(fragCoord - u_spotlight.xy);\n"
+            + "    float radial = exp(-pow(dist / u_spotlight.z, 1.75)) * u_spotlight.w;\n"
+            + "    float rimBoost = (1.0 - smoothstep(0.0, 4.0, abs(d))) * exp(-dist / (u_spotlight.z * 0.85)) * u_spotlight.w * 0.72;\n"
+            + "    float glow = clamp(radial * 0.28 + rimBoost, 0.0, 0.85);\n"
+            + "    vec3 rgb = clamp(color.rgb + vec3(1.0) * glow, 0.0, 1.0);\n"
+            + "    return vec4(rgb, clamp(color.a + glow * 0.65, 0.0, 1.0));\n"
+            + "}\n"
+            + "\n"
+            + "float computeEdgeMask(CommonDataRect rectData, float d) {\n"
+            + "    vec2 rectLineNear = vec2(u_edgeArray[3], u_edgeArray[4]);\n"
+            + "    vec2 rectLineFar = vec2(u_edgeArray[5], u_edgeArray[6]);\n"
+            + "    vec2 uRectLineAlpha = vec2(u_edgeArray[7], u_edgeArray[8]);\n"
+            + "    vec4 rectLineFade = vec4(u_edgeArray[9], u_edgeArray[10], u_edgeArray[11], u_edgeArray[12]);\n"
+            + "    float uAngle = u_edgeArray[13];\n"
+            + "    float uRectLinePara1 = u_edgeArray[14];\n"
+            + "    float uRectLinePara2 = u_edgeArray[15];\n"
+            + "    if (d < -max(rectLineNear.y, rectLineFar.y)) return 0.0;\n"
+            + "    float distanceAll = (rectData.halfSize.x + rectData.halfSize.y) * 2.0;\n"
+            + "    vec2 halfSize = rectData.halfSize;\n"
+            + "    float ratio = mod(uAngle + rectData.halfSize.x / max(distanceAll, 1.0) * 0.5 + 0.5, 1.0);\n"
+            + "    float posLen = max(length(rectData.pos), 1e-5);\n"
+            + "    vec2 dir_pos = rectData.pos / posLen;\n"
+            + "    vec2 dirAbs_pos = abs(dir_pos);\n"
+            + "    vec2 pos_n = min(vec2(dirAbs_pos.xy * halfSize.yx / max(vec2(EFFECT_PARAM_THRESHOLD), dirAbs_pos.yx)), halfSize) * sign(dir_pos);\n"
+            + "    vec2 halfSize_symobol = vec2(-halfSize.y, halfSize.x);\n"
+            + "    float flag = mix(-1.0, 1.0, step(ratio, 0.5)) * dot(halfSize_symobol, pos_n);\n"
+            + "    float dis_point = distanceAll * min(ratio, 1.0 - ratio) * 2.0;\n"
+            + "    float dis_pos = getDis(pos_n, halfSize);\n"
+            + "    float distance_near = mix(dis_point + dis_pos, abs(dis_point - dis_pos), step(0.0, flag));\n"
+            + "    distance_near = min(2.0 * distanceAll - distance_near, distance_near);\n"
+            + "    float lineNearAlpha = uRectLineAlpha.x * smoothstep(rectLineFade.y * distanceAll, rectLineFade.x * distanceAll, distance_near);\n"
+            + "    float lineFarAlpha = uRectLineAlpha.y * smoothstep(rectLineFade.w * distanceAll, rectLineFade.z * distanceAll, distanceAll - distance_near);\n"
+            + "    float lineNearSdf = smoothstep(-rectLineNear.y, -rectLineNear.x, d);\n"
+            + "    float lineFarSdf = smoothstep(-rectLineFar.y, -rectLineFar.x, d);\n"
+            + "    if (uRectLinePara2 > EFFECT_PARAM_THRESHOLD) {\n"
+            + "        lineNearSdf = pow(lineNearSdf, uRectLinePara1) * uRectLinePara2 + (1.0 - uRectLinePara2) * lineNearSdf;\n"
+            + "        lineFarSdf = pow(lineFarSdf, uRectLinePara1) * uRectLinePara2 + (1.0 - uRectLinePara2) * lineFarSdf;\n"
+            + "    }\n"
+            + "    return clamp(lineNearAlpha * lineNearSdf + lineFarAlpha * lineFarSdf, 0.0, 1.0);\n"
             + "}\n"
             + "\n"
             + "half4 main(vec2 fragCoord) {\n"
             + "    CommonDataRect rectData;\n"
-            + "    rectData.halfResolution = vec2(u_commonArray[0], u_commonArray[1]) * 0.5;\n"
-            + "    rectData.pos = vec2(fragCoord.x, u_commonArray[1] - fragCoord.y) - vec2(u_commonArray[2], u_commonArray[3]) - rectData.halfResolution;\n"
+            + "    vec2 res = vec2(u_commonArray[0], u_commonArray[1]);\n"
+            + "    rectData.halfResolution = res * 0.5;\n"
+            + "    rectData.pos = vec2(fragCoord.x, res.y - fragCoord.y) - vec2(u_commonArray[2], u_commonArray[3]) - rectData.halfResolution;\n"
             + "    rectData.halfSize = vec2(u_commonArray[4], u_commonArray[5]) * 0.5;\n"
             + "    vec2 s = step(vec2(0.0), rectData.pos);\n"
             + "    float rTop = mix(u_commonArray[6], u_commonArray[7], s.x);\n"
@@ -281,15 +361,225 @@ public final class LiquidGlassEngine {
             + "    float shape = 1.0 - smoothstep(-aa, aa, d);\n"
             + "    if (shape < EFFECT_PARAM_THRESHOLD) return half4(0.0);\n"
             + "\n"
-            + "    vec4 color = vec4(u_baseColor.rgb * u_baseColor.a, u_baseColor.a);\n"
-            + "    if (u_shadow > 0.5) {\n"
-            + "        color = blendShadowColor(rectData, color, d, fragCoord);\n"
+            + "    vec3 rawCol = vec3(0.32, 0.36, 0.44);\n"
+            + "    if (u_hasWallpaper > 0.5) {\n"
+            + "        vec2 uv = clamp(fragCoord / max(res, vec2(1.0)), 0.0, 1.0);\n"
+            + "        rawCol = clamp(vec3(u_wallpaper.eval(u_crop.xy + uv * u_crop.zw).rgb), 0.0, 1.0);\n"
             + "    }\n"
+            + "    float bgLuma = dot(rawCol, vec3(0.2126, 0.7152, 0.0722));\n"
+            + "    vec3 vividBg = clamp(mix(vec3(bgLuma), rawCol, 1.48), 0.0, 1.0);\n"
+            + "\n"
+            + "    vec4 color = vec4(0.0);\n"
+            + "    if (u_rimOnly < 0.5) {\n"
+            + "        vec3 bodyRgb = (u_hasWallpaper > 0.5 && u_baseColor.a < 0.78)\n"
+            + "                ? mix(u_baseColor.rgb, vividBg, 0.22)\n"
+            + "                : u_baseColor.rgb;\n"
+            + "        color = vec4(bodyRgb * u_baseColor.a, u_baseColor.a);\n"
+            + "        if (u_shadow > 0.5) {\n"
+            + "            color = blendShadowColor(rectData, color, d, fragCoord);\n"
+            + "        }\n"
+            + "        if (u_optics > 0.5) {\n"
+            + "            float g = clamp((bgLuma - 0.58) * 1.6, 0.0, 1.0);\n"
+            + "            float optA = u_opticsArray[3] * (1.0 - g) * (1.0 - g) * (1.0 - smoothstep(0.0, max(u_opticsArray[8], 10.0), -d));\n"
+            + "            vec3 optTint = mix(vividBg * 1.35 + vec3(0.06), vec3(1.0), 0.16);\n"
+            + "            color.rgb = clamp(color.rgb + optTint * optA, 0.0, 1.0);\n"
+            + "            color.a = clamp(color.a + optA * 0.45, 0.0, 1.0);\n"
+            + "        }\n"
+            + "    }\n"
+            + "\n"
             + "    if (u_edge > 0.5) {\n"
-            + "        color = blendEdge(rectData, color, d);\n"
+            + "        float lineAlpha = computeEdgeMask(rectData, d);\n"
+            + "        if (lineAlpha > 0.002) {\n"
+            + "            float gray = clamp(bgLuma * 1.2, 0.0, 1.0);\n"
+            + "            float edgeImprove = (1.0 - gray);\n"
+            + "            edgeImprove *= edgeImprove; edgeImprove *= edgeImprove; edgeImprove *= 0.12;\n"
+            + "            vec3 lifted = clamp(vividBg + vec3(edgeImprove), 0.0, 1.0);\n"
+            + "            vec3 uLineCol = vec3(u_edgeArray[0], u_edgeArray[1], u_edgeArray[2]);\n"
+            + "            // Exact ColorOS 17 BlurDrawableShaderStrokeStringKt EdgeType.OVERLAY (step(uLineCol, 0.5) -> vivid hue glow!)\n"
+            + "            vec3 edgeTint = uLineCol * 0.88;\n"
+            + "            vec3 overRgb = mix(2.0 * lifted * edgeTint, vec3(1.0) - 2.0 * (vec3(1.0) - lifted) * (vec3(1.0) - edgeTint), step(edgeTint, vec3(0.5)));\n"
+            + "            vec3 boostRgb = clamp(lifted * 1.48 + vec3(0.04), 0.0, 1.0);\n"
+            + "            vec3 glowRgb = (u_hasWallpaper > 0.5)\n"
+            + "                    ? clamp(mix(overRgb, boostRgb, 0.45), 0.0, 1.0)\n"
+            + "                    : clamp(uLineCol * 0.58, 0.0, 1.0);\n"
+            + "            float eA = clamp(lineAlpha * 0.92, 0.0, 0.96);\n"
+            + "            color.rgb = color.rgb * (1.0 - eA) + glowRgb * eA;\n"
+            + "            color.a = clamp(color.a * (1.0 - eA) + eA, 0.0, 1.0);\n"
+            + "        }\n"
             + "    }\n"
+            + "\n"
+            + "    if (u_spotlight.w > 0.005 && u_spotlight.z > 1.0) {\n"
+            + "        float dist = length(fragCoord - u_spotlight.xy);\n"
+            + "        float radial = exp(-pow(dist / u_spotlight.z, 1.75)) * u_spotlight.w;\n"
+            + "        float rimB = (1.0 - smoothstep(0.0, 3.8, abs(d))) * exp(-dist / (u_spotlight.z * 0.85)) * u_spotlight.w * 0.65;\n"
+            + "        float g = clamp(radial * 0.24 + rimB, 0.0, 0.78);\n"
+            + "        vec3 sCol = (u_hasWallpaper > 0.5) ? clamp(vividBg * 1.35 + vec3(0.28), 0.0, 1.0) : vec3(0.95);\n"
+            + "        color.rgb = clamp(color.rgb + sCol * g, 0.0, 1.0);\n"
+            + "        color.a = clamp(color.a + g * 0.55, 0.0, 1.0);\n"
+            + "    }\n"
+            + "\n"
             + "    float outMul = shape * u_alpha;\n"
             + "    return half4(clamp(color.rgb, 0.0, 1.0) * outMul, clamp(color.a * outMul, 0.0, 1.0));\n"
+            + "}\n";
+
+    // =========================================================================
+    // LITERAL COLOROS 17 BlurDrawable AGSL (Wallpaper-Sampled `uniBDFBitmap`)
+    // Runs verbatim EdgeType.OVERLAY (rawColor + edgeImprove + Overlay/Dodge) for
+    // System Launcher Dock & Folders -> 0% Recents ghost blur + real background glow!
+    // =========================================================================
+    public static final String COUI17_WALLPAPER_BACKDROP_AGSL = ""
+            + "uniform shader uniBDFBitmap;\n"
+            + "uniform float4 u_crop;\n"
+            + "uniform float u_commonArray[12];\n"
+            + "uniform float u_shadow;\n"
+            + "uniform float u_shadowArray[16];\n"
+            + "uniform float u_edge;\n"
+            + "uniform float u_edgeArray[16];\n"
+            + "uniform float u_optics;\n"
+            + "uniform float u_opticsArray[9];\n"
+            + "uniform float4 u_spotlight;\n"
+            + "uniform float4 u_baseColor;\n"
+            + "uniform float u_alpha;\n"
+            + "\n"
+            + "const float EPS = 1e-6;\n"
+            + "const float EFFECT_PARAM_THRESHOLD = 0.001;\n"
+            + "const float kAbs = 1.0;\n"
+            + "const float kMax = 26.6;\n"
+            + "const float junctionXBand = 70.0;\n"
+            + "const float junctionYBand = 60.0;\n"
+            + "\n"
+            + "struct CommonDataRect {\n"
+            + "    vec2 halfResolution;\n"
+            + "    vec2 pos;\n"
+            + "    vec2 halfSize;\n"
+            + "    float coner;\n"
+            + "    float weight;\n"
+            + "    float preCalcMinC;\n"
+            + "};\n"
+            + "\n"
+            + "float noise(vec2 p) { return fract(sin(dot(p.yx, vec2(79.1214, 78.233))) * 43760.5453); }\n"
+            + "float softLight(float A, float B) {\n"
+            + "    float l = B - (1.0 - 2.0 * A) * B * (1.0 - B);\n"
+            + "    float h = B + (2.0 * A - 1.0) * (sqrt(max(B, 0.0)) - B);\n"
+            + "    return mix(l, h, step(0.5, A));\n"
+            + "}\n"
+            + "float smoothAbs(float x, float k) { return sqrt(x * x + k * k); }\n"
+            + "float smoothMaxSqrt(float a, float b, float k) { float d = a - b; return 0.5 * (a + b + sqrt(d * d + k * k)); }\n"
+            + "float sdCapsule(vec2 pLocal, vec2 halfSize) {\n"
+            + "    bool isV = halfSize.x < halfSize.y;\n"
+            + "    vec2 hs = isV ? halfSize.yx : halfSize;\n"
+            + "    vec2 pl = isV ? pLocal.yx : pLocal;\n"
+            + "    vec2 q = vec2(smoothAbs(pl.x, kAbs), smoothAbs(pl.y, kAbs));\n"
+            + "    float r = hs.y;\n"
+            + "    float a = max(hs.x - r, 0.0);\n"
+            + "    float sc = r * 0.0125;\n"
+            + "    float s = q.x - a;\n"
+            + "    float xHard = max(s, 0.0);\n"
+            + "    float xSoft = smoothMaxSqrt(s, 0.0, kMax * sc);\n"
+            + "    float wx = 1.0 - smoothstep(0.0, max(junctionXBand * sc, 1e-3), abs(s));\n"
+            + "    float wy = smoothstep(r - max(junctionYBand * sc, 1e-3), r, q.y);\n"
+            + "    return length(vec2(mix(xHard, xSoft, clamp(wx * wy, 0.0, 1.0)), q.y)) - r;\n"
+            + "}\n"
+            + "float sdRoundBox(vec2 p, vec2 b, float r) {\n"
+            + "    vec2 q = abs(p) - b + vec2(r);\n"
+            + "    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;\n"
+            + "}\n"
+            + "float getDis(vec2 pos, vec2 halfsize) { vec2 r = abs(pos - halfsize); return r.x + r.y; }\n"
+            + "\n"
+            + "vec3 blendEdgeOverlay(CommonDataRect rectData, vec3 color, vec3 rawColor, float d) {\n"
+            + "    vec3 uRectLineColor = vec3(u_edgeArray[0], u_edgeArray[1], u_edgeArray[2]);\n"
+            + "    vec2 rectLineNear = vec2(u_edgeArray[3], u_edgeArray[4]);\n"
+            + "    vec2 rectLineFar = vec2(u_edgeArray[5], u_edgeArray[6]);\n"
+            + "    vec2 uRectLineAlpha = vec2(u_edgeArray[7], u_edgeArray[8]);\n"
+            + "    vec4 rectLineFade = vec4(u_edgeArray[9], u_edgeArray[10], u_edgeArray[11], u_edgeArray[12]);\n"
+            + "    float uAngle = u_edgeArray[13];\n"
+            + "    float uRectLinePara1 = u_edgeArray[14];\n"
+            + "    float uRectLinePara2 = u_edgeArray[15];\n"
+            + "    if (d < -max(rectLineNear.y, rectLineFar.y)) return color;\n"
+            + "    float distanceAll = (rectData.halfSize.x + rectData.halfSize.y) * 2.0;\n"
+            + "    vec2 halfSize = rectData.halfSize;\n"
+            + "    float ratio = mod(uAngle + rectData.halfSize.x / max(distanceAll, 1.0) * 0.5 + 0.5, 1.0);\n"
+            + "    vec2 dir_pos = rectData.pos / max(length(rectData.pos), 1e-5);\n"
+            + "    vec2 dirAbs_pos = abs(dir_pos);\n"
+            + "    vec2 pos_n = min(vec2(dirAbs_pos.xy * halfSize.yx / max(vec2(0.001), dirAbs_pos.yx)), halfSize) * sign(dir_pos);\n"
+            + "    vec2 halfSize_sym = vec2(-halfSize.y, halfSize.x);\n"
+            + "    float flag = mix(-1.0, 1.0, step(ratio, 0.5)) * dot(halfSize_sym, pos_n);\n"
+            + "    float dis_point = distanceAll * min(ratio, 1.0 - ratio) * 2.0;\n"
+            + "    float dis_pos = getDis(pos_n, halfSize);\n"
+            + "    float distance_near = mix(dis_point + dis_pos, abs(dis_point - dis_pos), step(0.0, flag));\n"
+            + "    distance_near = min(2.0 * distanceAll - distance_near, distance_near);\n"
+            + "    float lineNearAlpha = uRectLineAlpha.x * smoothstep(rectLineFade.y * distanceAll, rectLineFade.x * distanceAll, distance_near);\n"
+            + "    float lineFarAlpha = uRectLineAlpha.y * smoothstep(rectLineFade.w * distanceAll, rectLineFade.z * distanceAll, distanceAll - distance_near);\n"
+            + "    float lineNearSdf = smoothstep(-rectLineNear.y, -rectLineNear.x, d);\n"
+            + "    float lineFarSdf = smoothstep(-rectLineFar.y, -rectLineFar.x, d);\n"
+            + "    if (uRectLinePara2 > EFFECT_PARAM_THRESHOLD) {\n"
+            + "        lineNearSdf = pow(lineNearSdf, uRectLinePara1) * uRectLinePara2 + (1.0 - uRectLinePara2) * lineNearSdf;\n"
+            + "        lineFarSdf = pow(lineFarSdf, uRectLinePara1) * uRectLinePara2 + (1.0 - uRectLinePara2) * lineFarSdf;\n"
+            + "    }\n"
+            + "    float lineAlpha = clamp(lineNearAlpha * lineNearSdf + lineFarAlpha * lineFarSdf, 0.0, 1.0);\n"
+            + "    float bgLuma = dot(rawColor, vec3(0.2126, 0.7152, 0.0722));\n"
+            + "    vec3 vividBg = clamp(mix(vec3(bgLuma), rawColor, 1.48), 0.0, 1.0);\n"
+            + "    float gray = clamp(bgLuma * 1.2, 0.0, 1.0);\n"
+            + "    float edgeImprove = (1.0 - gray);\n"
+            + "    edgeImprove *= edgeImprove; edgeImprove *= edgeImprove; edgeImprove *= 0.12;\n"
+            + "    vec3 lifted = clamp(vividBg + vec3(edgeImprove), 0.0, 1.0);\n"
+            + "    // Exact ColorOS 17 BlurDrawableShaderStrokeStringKt EdgeType.OVERLAY (matches Control Centre 1:1!)\n"
+            + "    vec3 edgeTint = uRectLineColor * 0.88;\n"
+            + "    vec3 overCol = mix(2.0 * lifted * edgeTint, vec3(1.0) - 2.0 * (vec3(1.0) - lifted) * (vec3(1.0) - edgeTint), step(edgeTint, vec3(0.5)));\n"
+            + "    vec3 boostCol = clamp(lifted * 1.48 + vec3(0.04), 0.0, 1.0);\n"
+            + "    vec3 glowCol = clamp(mix(overCol, boostCol, 0.45), 0.0, 1.0);\n"
+            + "    return mix(color, glowCol, clamp(lineAlpha * 0.94, 0.0, 0.96));\n"
+            + "}\n"
+            + "\n"
+            + "half4 main(vec2 fragCoord) {\n"
+            + "    CommonDataRect rectData;\n"
+            + "    vec2 res = vec2(u_commonArray[0], u_commonArray[1]);\n"
+            + "    rectData.halfResolution = res * 0.5;\n"
+            + "    rectData.pos = vec2(fragCoord.x, res.y - fragCoord.y) - rectData.halfResolution;\n"
+            + "    rectData.halfSize = vec2(u_commonArray[4], u_commonArray[5]) * 0.5;\n"
+            + "    rectData.coner = min(u_commonArray[6], min(rectData.halfSize.x, rectData.halfSize.y));\n"
+            + "    rectData.weight = u_commonArray[10];\n"
+            + "    rectData.preCalcMinC = min(rectData.halfSize.x, rectData.halfSize.y);\n"
+            + "\n"
+            + "    float d = (rectData.weight < 1.5) ? sdCapsule(rectData.pos, rectData.halfSize) : sdRoundBox(rectData.pos, rectData.halfSize, rectData.coner);\n"
+            + "    float shape = 1.0 - smoothstep(-1.0, 1.0, d);\n"
+            + "    if (shape < EFFECT_PARAM_THRESHOLD) return half4(0.0);\n"
+            + "\n"
+            + "    vec2 uv = clamp(fragCoord / max(res, vec2(1.0)), 0.0, 1.0);\n"
+            + "    vec2 q = u_crop.xy + uv * u_crop.zw;\n"
+            + "    vec3 rawCol = clamp(vec3(uniBDFBitmap.eval(q).rgb), 0.0, 1.0);\n"
+            + "    float lum = dot(rawCol, vec3(0.2126, 0.7152, 0.0722));\n"
+            + "    vec3 vividBg = clamp(mix(vec3(lum), rawCol, 1.38), 0.0, 1.0);\n"
+            + "    // Harmonize glass body tint with wallpaper hue (exact same ColorOS 17 glass feel as Control Centre!)\n"
+            + "    vec3 bodyRgb = mix(u_baseColor.rgb, vividBg, 0.24);\n"
+            + "    vec3 col = mix(vividBg, bodyRgb, clamp(u_baseColor.a * 0.88, 0.0, 0.78));\n"
+            + "\n"
+            + "    if (u_shadow > 0.5) {\n"
+            + "        float fadeOut = max(u_shadowArray[13], 6.0);\n"
+            + "        float sA = smoothstep(-fadeOut, 0.0, d) * u_shadowArray[5] * 0.50;\n"
+            + "        col = mix(col, vec3(u_shadowArray[0], u_shadowArray[1], u_shadowArray[2]), clamp(sA, 0.0, 0.30));\n"
+            + "    }\n"
+            + "    if (u_optics > 0.5) {\n"
+            + "        float g = clamp((lum - 0.58) * 1.6, 0.0, 1.0);\n"
+            + "        float optA = u_opticsArray[3] * (1.0 - g) * (1.0 - g) * (1.0 - smoothstep(0.0, max(u_opticsArray[8], 10.0), -d));\n"
+            + "        float n = clamp((noise(fragCoord * 0.0127) - 0.5) * 0.01 + 0.5, 0.0, 1.0);\n"
+            + "        vec3 optTint = mix(vividBg * 1.38 + vec3(0.05), vec3(1.0), 0.14);\n"
+            + "        col = clamp(col + optTint * softLight(n, optA), 0.0, 1.0);\n"
+            + "    }\n"
+            + "\n"
+            + "    if (u_edge > 0.5) {\n"
+            + "        col = blendEdgeOverlay(rectData, col, rawCol, d);\n"
+            + "    }\n"
+            + "\n"
+            + "    if (u_spotlight.w > 0.005 && u_spotlight.z > 1.0) {\n"
+            + "        float dist = length(fragCoord - u_spotlight.xy);\n"
+            + "        float rad = exp(-pow(dist / u_spotlight.z, 1.75)) * u_spotlight.w;\n"
+            + "        float rimB = (1.0 - smoothstep(0.0, 4.0, abs(d))) * exp(-dist / (u_spotlight.z * 0.85)) * u_spotlight.w * 0.65;\n"
+            + "        col = clamp(col + mix(rawCol + vec3(0.35), vec3(1.0), 0.45) * (rad * 0.28 + rimB), 0.0, 1.0);\n"
+            + "    }\n"
+            + "\n"
+            + "    float outA = clamp(shape * u_alpha, 0.0, 1.0);\n"
+            + "    return half4(clamp(col, 0.0, 1.0) * outA, outA);\n"
             + "}\n";
 
     public static final String LIQUID_GLASS_AGSL = ""
@@ -417,6 +707,90 @@ public final class LiquidGlassEngine {
                 cornerRadius, cornerRadius, cornerRadius, cornerRadius,
                 weight, 1f
         };
+    }
+
+    public static float[] buildCouiOpticsArray(float w, float h, boolean dark, float strengthMul, float density) {
+        float alpha = (dark ? 0.15f : 0.055f) * Math.max(0f, Math.min(1.5f, strengthMul));
+        float spread = Math.max(12f, Math.min(Math.min(w, h) * 0.28f, 34f * density));
+        return new float[]{
+                1.0f, 1.0f, 1.0f, alpha,
+                0f, Math.min(h * 0.16f, 18f * density),
+                0.92f, 0.88f,
+                spread
+        };
+    }
+
+    /**
+     * ColorOS 17 COUISpotLightEffect touch tracker — shared by Control Centre tiles,
+     * Notification cards, System Launcher Dock & Folders. Zero background cost when idle!
+     */
+    public static final class TouchSpotlight {
+        private static final long FADE_OUT_MS = 240L;
+        private static final java.util.WeakHashMap<View, State> STATES = new java.util.WeakHashMap<>();
+
+        private static final class State {
+            float x, y;
+            boolean pressed;
+            long releaseMs;
+        }
+
+        public static void onTouch(View view, MotionEvent ev) {
+            if (view == null || ev == null) return;
+            onLocalTouch(view, ev.getActionMasked(), ev.getX(), ev.getY());
+        }
+
+        public static void onLocalTouch(View view, int action, float localX, float localY) {
+            if (view == null) return;
+            State st;
+            synchronized (STATES) {
+                st = STATES.get(view);
+                if (st == null) {
+                    if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_MOVE) return;
+                    st = new State();
+                    STATES.put(view, st);
+                }
+            }
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
+                st.x = localX;
+                st.y = localY;
+                st.pressed = true;
+                view.invalidate();
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                if (st.pressed) {
+                    st.pressed = false;
+                    st.releaseMs = SystemClock.uptimeMillis();
+                    view.postInvalidateOnAnimation();
+                }
+            }
+        }
+
+        public static boolean resolve(View view, float width, float height, float[] out4) {
+            out4[0] = 0f; out4[1] = 0f; out4[2] = 0f; out4[3] = 0f;
+            if (view == null || width <= 2f || height <= 2f) return false;
+            State st;
+            synchronized (STATES) {
+                st = STATES.get(view);
+            }
+            if (st == null) return false;
+            float alpha;
+            if (st.pressed) {
+                alpha = 1.0f;
+            } else {
+                long dt = SystemClock.uptimeMillis() - st.releaseMs;
+                if (dt >= FADE_OUT_MS) {
+                    synchronized (STATES) { STATES.remove(view); }
+                    return false;
+                }
+                float t = 1f - (dt / (float) FADE_OUT_MS);
+                alpha = t * t;
+                view.postInvalidateOnAnimation();
+            }
+            out4[0] = st.x;
+            out4[1] = st.y;
+            out4[2] = Math.max(48f, Math.min(Math.max(width, height) * 0.58f, 220f));
+            out4[3] = alpha;
+            return alpha > 0.005f;
+        }
     }
 
     public static float[] buildCouiEdgeArray(float w, float h, float radius, float lineWidthPx,
@@ -549,6 +923,27 @@ public final class LiquidGlassEngine {
     private static SensorEventListener sSensorListener;
     private static boolean sSensorActive = false;
     private static final Set<View> sLiveViews = Collections.newSetFromMap(new WeakHashMap<>());
+    private static volatile boolean sEditModePaused = false;
+
+    public static void setEditModePaused(boolean paused) {
+        sEditModePaused = paused;
+    }
+
+    private static volatile long sLastLiveBackdropInvalidMs = 0L;
+
+    public static void invalidateAllLiveViews() {
+        if (sEditModePaused) return;
+        long now = SystemClock.uptimeMillis();
+        if (now - sLastLiveBackdropInvalidMs < 75L) return;
+        sLastLiveBackdropInvalidMs = now;
+        synchronized (sLiveViews) {
+            for (View v : sLiveViews) {
+                if (v != null && v.isAttachedToWindow() && v.isShown()) {
+                    v.postInvalidateOnAnimation();
+                }
+            }
+        }
+    }
 
     private static volatile boolean sBlurReflectionChecked = false;
     private static volatile boolean sBlurReflectionAvailable = false;
@@ -617,7 +1012,7 @@ public final class LiquidGlassEngine {
                 SensorEventListener listener = new SensorEventListener() {
                     private long lastPushMs = 0L;
                     @Override public void onSensorChanged(SensorEvent e) {
-                        if (e == null || e.values == null || e.values.length < 2) return;
+                        if (sEditModePaused || e == null || e.values == null || e.values.length < 2) return;
                         if (!updateLightFromGravity(e.values[0], e.values[1])) return;
                         long now = SystemClock.uptimeMillis();
                         if (now - lastPushMs < 55L) return;
@@ -751,19 +1146,26 @@ public final class LiquidGlassEngine {
             if (active && !isNotif) {
                 float activeOp = cfg.activeTintOpacityPercent() / 100f;
                 if (cfg.keepWhiteActive()) {
-                    int alpha = Math.round(228f + 27f * activeOp);
-                    return Color.argb(Math.min(255, Math.max(214, alpha)), 251, 252, 255);
+                    int alpha = Math.round(218f + 37f * activeOp);
+                    return Color.argb(Math.min(255, Math.max(204, alpha)), 252, 253, 255);
                 }
                 int acc = accentColor != 0 ? accentColor : 0xFF1F7AE8;
                 int alpha = Math.round(122f + 122f * activeOp);
                 return Color.argb(Math.min(242, Math.max(98, alpha)), Color.red(acc), Color.green(acc), Color.blue(acc));
             }
-            int couiA = dark
-                    ? Math.round(68f + 78f * tintNorm)
-                    : Math.round(98f + 86f * tintNorm);
-            return dark
-                    ? Color.argb(Math.min(176, Math.max(52, couiA)), 42, 43, 48)
-                    : Color.argb(Math.min(208, Math.max(72, couiA)), 244, 246, 250);
+            if (dark) {
+                // Real ColorOS 17 translucent obsidian glass (lets live wallpaper colors shine richly through!)
+                int couiA = Math.round((isNotif ? 62f : 52f) + (isNotif ? 68f : 64f) * tintNorm);
+                return Color.argb(Math.min(148, Math.max(38, couiA)), 28, 30, 38);
+            }
+            if (cfg.autoDarkenLightBg() && !cfg.blackIconsAndFont() && !isNotif) {
+                float darkStr = cfg.darkenStrengthPercent() / 100f;
+                int shade = Math.round(126f - 76f * darkStr);
+                int couiA = Math.round(54f + 56f * tintNorm + 26f * darkStr);
+                return Color.argb(Math.min(152, Math.max(40, couiA)), shade, Math.min(255, shade + 4), Math.min(255, shade + 12));
+            }
+            int lightA = Math.round((isNotif ? 68f : 54f) + (isNotif ? 56f : 48f) * tintNorm);
+            return Color.argb(Math.min(138, Math.max(36, lightA)), 204, 212, 226);
         }
 
         if (cfg.style() == PanelSettings.LiquidGlass.STYLE_EDGE_LIGHTING) {
@@ -777,12 +1179,12 @@ public final class LiquidGlassEngine {
                 int alpha = Math.round(108f + 125f * activeOp);
                 return Color.argb(Math.min(238, Math.max(84, alpha)), Color.red(acc), Color.green(acc), Color.blue(acc));
             }
-            int edgeA = dark
-                    ? Math.round(36f + 72f * tintNorm)
-                    : Math.round(68f + 92f * tintNorm);
-            return dark
-                    ? Color.argb(Math.min(138, Math.max(24, edgeA)), 148, 154, 166)
-                    : Color.argb(Math.min(182, Math.max(46, edgeA)), 246, 248, 252);
+            if (dark) {
+                int edgeA = Math.round(36f + 72f * tintNorm);
+                return Color.argb(Math.min(138, Math.max(24, edgeA)), 148, 154, 166);
+            }
+            int edgeA = Math.round(44f + 64f * tintNorm);
+            return Color.argb(Math.min(134, Math.max(32, edgeA)), 212, 218, 230);
         }
 
         float styleAlphaMul = switch (cfg.style()) {
@@ -883,15 +1285,123 @@ public final class LiquidGlassEngine {
 
     public static final class GlassShaderPainter {
         private final Paint shaderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float spotX, spotY, spotRadius, spotAlpha;
+
+        public void setSpotlight(float x, float y, float radius, float alpha) {
+            this.spotX = x;
+            this.spotY = y;
+            this.spotRadius = radius;
+            this.spotAlpha = alpha;
+        }
         private final Paint fallbackFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint fallbackStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF wallpaperCrop = new RectF();
+        private final int[] hostLoc = new int[2];
+        private Bitmap lastCouiSysWp;
+        private BitmapShader lastCouiSysWpShader;
+        private View boundHostView;
+
+        public void setHostView(View hostView) {
+            this.boundHostView = hostView;
+        }
         private RuntimeShader couiShader;
         private boolean couiFailed = false;
+        private RuntimeShader couiBackdropShader;
+        private boolean couiBackdropFailed = false;
+        private Bitmap lastCouiWp;
+        private BitmapShader lastCouiWpShader;
         private RuntimeShader agslShader;
         private boolean agslFailed = false;
 
         public GlassShaderPainter() {
             fallbackStrokePaint.setStyle(Paint.Style.STROKE);
+        }
+
+        private RuntimeShader ensureCouiBackdropShader() {
+            if (couiBackdropShader != null) return couiBackdropShader;
+            if (couiBackdropFailed || Build.VERSION.SDK_INT < 33) return null;
+            try {
+                couiBackdropShader = new RuntimeShader(COUI17_WALLPAPER_BACKDROP_AGSL);
+                return couiBackdropShader;
+            } catch (Throwable t) {
+                couiBackdropFailed = true;
+                return null;
+            }
+        }
+
+        /**
+         * Renders LITERAL ColorOS 17 BlurDrawable (uniBDFBitmap + EdgeType.OVERLAY on real rawCol)
+         * for System Launcher Dock & Folders — zero BackgroundBlurDrawable -> 0% Recents blur ghosting!
+         */
+        public boolean drawCouiWithBackdrop(Canvas canvas, RectF bounds, float radiusPx,
+                                            Bitmap wallpaper, RectF crop,
+                                            PanelSettings.LiquidGlass cfg, boolean dark,
+                                            float alphaMultiplier) {
+            if (canvas == null || !canvas.isHardwareAccelerated() || bounds == null
+                    || wallpaper == null || wallpaper.isRecycled() || crop == null
+                    || cfg == null || !cfg.enabled()) {
+                return false;
+            }
+            float w = bounds.width();
+            float h = bounds.height();
+            if (w <= 2f || h <= 2f || alphaMultiplier <= 0.005f) return false;
+            RuntimeShader bs = ensureCouiBackdropShader();
+            if (bs == null) return false;
+
+            try {
+                if (lastCouiWp != wallpaper) {
+                    lastCouiWp = wallpaper;
+                    lastCouiWpShader = new BitmapShader(wallpaper, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                }
+                float density = Math.max(1f, android.content.res.Resources.getSystem().getDisplayMetrics().density);
+                float r = Math.max(1f, Math.min(radiusPx, Math.min(w, h) * 0.5f));
+                boolean isCircle = Math.abs(w - h) <= Math.min(w, h) * 0.16f && r >= Math.min(w, h) * 0.45f;
+                boolean isCapsule = !isCircle && r >= Math.min(w, h) * 0.49f;
+                float weight = isCapsule ? 1.0f : 2.0f;
+                boolean edgeOn = cfg.edgeLighting();
+                float perfHiMul = cfg.lowPerformanceMode() ? 0.72f : 1.0f;
+                float hiNorm = edgeOn ? (cfg.highlightPercent() / 100f) * perfHiMul : 0f;
+                float rimWidthMul = cfg.rimWidthPercent() / 100f;
+                float tiltShift = (cfg.tiltReactive() && !cfg.lowPerformanceMode() && edgeOn)
+                        ? ((float) Math.atan2(sLightY, sLightX) / (float) (2.0 * Math.PI))
+                        : (cfg.highlightAngleDeg() / 360f);
+
+                int rawBase = computeGlassBaseColor(cfg, dark, false, 0, false);
+                int baseColor = applyToneCalibration(rawBase, cfg);
+                float edgeAlpha = edgeOn ? ((dark ? 0.88f : 0.72f) * (0.42f + 0.72f * hiNorm)) : 0f;
+                float lineWidthPx = (isCircle ? 2.1f : 2.25f) * rimWidthMul * density;
+                float shadowInScale = edgeOn ? ((dark ? 0.18f : 0.12f) * (0.40f + 0.75f * hiNorm)) : 0f;
+                float shadowOutScale = edgeOn ? (0.34f * (0.40f + 0.65f * hiNorm)) : 0f;
+
+                bs.setInputShader("uniBDFBitmap", lastCouiWpShader);
+                bs.setFloatUniform("u_crop", crop.left, crop.top, crop.width(), crop.height());
+                bs.setFloatUniform("u_commonArray", buildCouiCommonArray(w, h, r, weight));
+                bs.setFloatUniform("u_shadow", edgeOn ? 1.0f : 0.0f);
+                bs.setFloatUniform("u_shadowArray", buildCouiShadowArray(w, h, r, 1.0f, shadowInScale, shadowOutScale, density));
+                bs.setFloatUniform("u_edge", edgeOn ? 1.0f : 0.0f);
+                bs.setFloatUniform("u_edgeArray", buildCouiEdgeArray(w, h, r, lineWidthPx, edgeAlpha, tiltShift, density));
+                bs.setFloatUniform("u_optics", edgeOn ? 1.0f : 0.0f);
+                bs.setFloatUniform("u_opticsArray", buildCouiOpticsArray(w, h, dark, 0.50f + 0.65f * hiNorm, density));
+                bs.setFloatUniform("u_spotlight", spotX, spotY, spotRadius, cfg.lowPerformanceMode() ? 0f : spotAlpha);
+                bs.setFloatUniform("u_baseColor",
+                        Color.red(baseColor) / 255f,
+                        Color.green(baseColor) / 255f,
+                        Color.blue(baseColor) / 255f,
+                        Color.alpha(baseColor) / 255f);
+                bs.setFloatUniform("u_alpha", clamp(alphaMultiplier, 0f, 1f));
+
+                shaderPaint.setShader(bs);
+                int save = canvas.save();
+                try {
+                    canvas.translate(bounds.left, bounds.top);
+                    canvas.drawRect(0f, 0f, w, h, shaderPaint);
+                } finally {
+                    canvas.restoreToCount(save);
+                }
+                return true;
+            } catch (Throwable ignored) {
+                return false;
+            }
         }
 
         private RuntimeShader ensureCouiShader() {
@@ -969,7 +1479,7 @@ public final class LiquidGlassEngine {
                         float notifRimMul = isNotificationCard ? 0.86f : 1.0f;
                         float notifShadowMul = isNotificationCard ? 0.56f : 1.0f;
                         float edgeAlpha = edgeOn
-                                ? ((dark ? 0.60f : 0.46f) * (0.35f + 0.85f * hiNorm) * notifRimMul * (active && cfg.keepWhiteActive() ? 0.35f : 1.0f))
+                                ? ((dark ? 0.86f : 0.70f) * (0.40f + 0.80f * hiNorm) * notifRimMul * (active && cfg.keepWhiteActive() ? 0.32f : 1.0f))
                                 : 0f;
                         float lineWidthPx = (isCircle ? 2.0f : (isCapsule ? 2.15f : (isNotificationCard ? 1.85f : 2.15f))) * rimWidthMul * density;
                         float shadowInScale = edgeOn ? ((dark ? 0.22f : 0.15f) * (0.40f + 0.85f * hiNorm) * notifShadowMul * (active && cfg.keepWhiteActive() ? 0.25f : 1.0f)) : 0f;
@@ -980,11 +1490,43 @@ public final class LiquidGlassEngine {
                         cs.setFloatUniform("u_shadowArray", buildCouiShadowArray(w, h, r, 1.0f, shadowInScale, shadowOutScale, density));
                         cs.setFloatUniform("u_edge", edgeOn ? 1.0f : 0.0f);
                         cs.setFloatUniform("u_edgeArray", buildCouiEdgeArray(w, h, r, lineWidthPx, edgeAlpha, tiltShift, density));
+                        boolean opticsOn = edgeOn && !rimOnly && !(active && cfg.keepWhiteActive());
+                        cs.setFloatUniform("u_optics", opticsOn ? 1.0f : 0.0f);
+                        cs.setFloatUniform("u_opticsArray", buildCouiOpticsArray(w, h, dark, (0.45f + 0.70f * hiNorm) * notifShadowMul, density));
+                        cs.setFloatUniform("u_spotlight", spotX, spotY, spotRadius, cfg.lowPerformanceMode() ? 0f : spotAlpha);
                         cs.setFloatUniform("u_baseColor",
                                 Color.red(baseColor) / 255f,
                                 Color.green(baseColor) / 255f,
                                 Color.blue(baseColor) / 255f,
                                 Color.alpha(baseColor) / 255f);
+                        Bitmap sysWp = null;
+                        if (boundHostView != null && boundHostView.isAttachedToWindow()) {
+                            sysWp = WallpaperBackdropCache.getLiveScreenBackdrop(boundHostView.getContext(), 45);
+                            if (sysWp != null && !sysWp.isRecycled()
+                                    && WallpaperBackdropCache.resolveViewScreenOrigin(boundHostView, hostLoc)) {
+                                android.util.DisplayMetrics dm = boundHostView.getResources().getDisplayMetrics();
+                                float sx = hostLoc[0] + bounds.left;
+                                float sy = hostLoc[1] + bounds.top;
+                                WallpaperBackdropCache.mapScreenRectToCrop(
+                                        sysWp, dm.widthPixels, dm.heightPixels,
+                                        sx, sy, sx + w, sy + h, wallpaperCrop);
+                            } else {
+                                sysWp = null;
+                            }
+                        }
+                        Bitmap shaderWp = sysWp != null ? sysWp : WallpaperBackdropCache.getDummyBitmap();
+                        if (lastCouiSysWp != shaderWp) {
+                            lastCouiSysWp = shaderWp;
+                            lastCouiSysWpShader = new BitmapShader(shaderWp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                        }
+                        cs.setInputShader("u_wallpaper", lastCouiSysWpShader);
+                        cs.setFloatUniform("u_hasWallpaper", sysWp != null ? 1.0f : 0.0f);
+                        cs.setFloatUniform("u_crop",
+                                sysWp != null ? wallpaperCrop.left : 0f,
+                                sysWp != null ? wallpaperCrop.top : 0f,
+                                sysWp != null ? wallpaperCrop.width() : 1f,
+                                sysWp != null ? wallpaperCrop.height() : 1f);
+                        cs.setFloatUniform("u_rimOnly", rimOnly ? 1.0f : 0.0f);
                         cs.setFloatUniform("u_alpha", clamp(alphaMultiplier, 0f, 1f));
                         shaderPaint.setShader(cs);
 
@@ -1095,6 +1637,7 @@ public final class LiquidGlassEngine {
             rectF.set(b);
             float r = cornerRadiusPx > 0f ? cornerRadiusPx : Math.min(rectF.width(), rectF.height()) * 0.34f;
             float totalAlpha = (drawableAlpha / 255f) * opacityScale;
+            if (getCallback() instanceof View cbView) painter.setHostView(cbView);
             painter.draw(canvas, rectF, r, config, dark, active, accentColor, totalAlpha, allowHighlight, isNotifCard);
         }
 
@@ -1160,12 +1703,20 @@ public final class LiquidGlassEngine {
         private PanelSettings.LiquidGlass config = PanelSettings.DEFAULT_LIQUID_GLASS;
         private float cornerRadiusPx = 0f;
         private boolean active = false;
+        private boolean openFolderBackdrop = false;
+        private final Paint folderBackdropPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private int accentColor = 0;
         private boolean darkSurface = true;
         private float blurFraction = 1f;
         private Drawable hardwareBlur;
         private final GlassShaderPainter painter = new GlassShaderPainter();
         private final RectF bounds = new RectF();
+        private final float[] spotOut = new float[4];
+
+        public void onHostTouch(MotionEvent event) {
+            if (config == null || !config.enabled() || config.lowPerformanceMode()) return;
+            TouchSpotlight.onTouch(this, event);
+        }
         private int lastBlurPx = -1;
         private float lastCornerPx = -1f;
         private int lastBlurAlpha = -1;
@@ -1220,6 +1771,10 @@ public final class LiquidGlassEngine {
             if (getVisibility() != VISIBLE) setVisibility(VISIBLE);
             syncHardwareBlur(crossed);
             if (crossed) invalidate();
+        }
+
+        public void setOpenFolderBackdrop(boolean isOpenFolder) {
+            this.openFolderBackdrop = isOpenFolder;
         }
 
         public void setTiltAngle(float angleRad) {
@@ -1325,6 +1880,18 @@ public final class LiquidGlassEngine {
             if (w <= 0 || h <= 0) return;
             bounds.set(0f, 0f, w, h);
             float r = resolvedRadius(w, h);
+            if (openFolderBackdrop) {
+                // Solid-frosted ColorOS 17 folder sheet base so underlying CC tiles never visually clash!
+                folderBackdropPaint.setColor(darkSurface ? 0xCC1E222B : 0xD4D4DCE8);
+                canvas.drawRoundRect(bounds, r, r, folderBackdropPaint);
+            }
+            painter.setHostView(this);
+            if (!sEditModePaused) {
+                TouchSpotlight.resolve(this, w, h, spotOut);
+                painter.setSpotlight(spotOut[0], spotOut[1], spotOut[2], spotOut[3]);
+            } else {
+                painter.setSpotlight(0f, 0f, 0f, 0f);
+            }
             painter.draw(canvas, bounds, r, config, darkSurface, active, accentColor, 1.0f, true, false);
         }
     }

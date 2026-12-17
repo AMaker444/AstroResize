@@ -474,4 +474,12 @@ Open-source references:
     <string name="update_check_now">Check for updates</string>
     <string name="update_open_github">View release on GitHub</string>
     <string name="update_install_permission_hint">Allow installing unknown apps, then tap Install update again</string>
+    <!-- V14.4 Active Tile Colour Selector & ColorOS 17 Lock Screen Resizable Clock -->
+    <string name="glass_active_tile_color_title">Active tile colour</string>
+    <string name="glass_active_tile_color_help">Applies to Control Centre tiles, closed folders, and open folders</string>
+    <string name="glass_active_color_white">White</string>
+    <string name="glass_active_color_system">System colour</string>
+    <!-- V14.6 Native Wallpapers & Style Draggable Lock Screen Clock -->
+    <string name="lock_clock_editor_title">Lock screen clock resize</string>
+    <string name="lock_clock_editor_summary">Drag bottom-right corner handle in Wallpapers &amp; Style</string>
 </resources>

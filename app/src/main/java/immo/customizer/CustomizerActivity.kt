@@ -1780,6 +1780,36 @@ open class CustomizerActivity : ComponentActivity() {
                 onClick = { openPage(Page.LAUNCHER) },
             ),
             ModuleEntry(
+                title = stringResource(R.string.lock_clock_editor_title),
+                subtitle = stringResource(R.string.lock_clock_editor_summary),
+                badge = null,
+                iconRes = R.drawable.ic_cc_sun,
+                tint = Color(0xFFFF5E7E),
+                settingsIcon = null,
+                keywords = "lock screen clock resize drag handle wallpapers style",
+                onClick = {
+                    val candidates = listOf(
+                        "com.oplus.wallpapers" to "com.oplus.wallpapers.home.HomeActivity",
+                        "com.oplus.wallpapers" to "com.oplus.wallpapers.personal.PersonalActivity",
+                        "com.oplus.wallpapers" to "com.oplus.wallpapers.inspiration.InspirationTemplatesActivity",
+                    )
+                    var opened = false
+                    for ((pkg, cls) in candidates) {
+                        opened = runCatching {
+                            startActivity(Intent().setClassName(pkg, cls))
+                            true
+                        }.getOrDefault(false)
+                        if (opened) break
+                    }
+                    if (!opened) {
+                        runCatching { startActivity(Intent("com.oplus.wallpapers.SET_STATIC_WALLPAPER")) }
+                            .onFailure {
+                                runCatching { startActivity(Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS)) }
+                            }
+                    }
+                },
+            ),
+            ModuleEntry(
                 title = stringResource(R.string.lock_screen_widgets),
                 subtitle = widgetsDesc,
                 badge = if (widgetCount > 0) widgetCount.toString() else null,

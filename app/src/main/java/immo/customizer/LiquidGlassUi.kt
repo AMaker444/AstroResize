@@ -337,11 +337,33 @@ internal fun GlassMainSettingsContent(
             PanelSettings.LiquidGlass.preset(glass.style(), true, true, false, false)
         }
         SettingsGroup(colors, stringResource(R.string.glass_appearance_group)) {
-            SettingsToggle(
-                title = stringResource(R.string.glass_skip_white_items),
-                summary = stringResource(R.string.liquid_glass_keep_white_help),
-                checked = glass.keepWhiteActive(),
-            ) { onImmediate(glass.withKeepWhiteActive(it)) }
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.glass_active_tile_color_title),
+                    color = colors.primary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = stringResource(R.string.glass_active_tile_color_help),
+                    color = colors.secondary,
+                    fontSize = 12.sp,
+                )
+                SegmentButton(
+                    items = listOf(
+                        stringResource(R.string.glass_active_color_white),
+                        stringResource(R.string.glass_active_color_system),
+                    ),
+                    selectedIndex = if (glass.keepWhiteActive()) 0 else 1,
+                    onSelectedIndexChange = { idx ->
+                        onImmediate(glass.withKeepWhiteActive(idx == 0))
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             SettingsDivider(colors)
             GlassSliderBlock(
                 colors = colors,
