@@ -162,7 +162,7 @@ internal object SoftwareUpdateManager {
                 targetFile.parentFile?.listFiles()?.forEach { old ->
                     if (old.name != targetFile.name && old.name != tempFile.name) old.delete()
                 }
-                val conn = openConnection(url)
+                val conn = openBinaryDownloadConnection(url)
                 try {
                     val code = conn.responseCode
                     if (code !in 200..299) error("HTTP $code")
@@ -260,8 +260,36 @@ internal object SoftwareUpdateManager {
         return conn
     }
 
+    private fun openBinaryDownloadConnection(initialUrl: String): HttpURLConnection {
+        var currentUrl = initialUrl
+        var redirects = 0
+        while (redirects < 8) {
+            val conn = URL(currentUrl).openConnection() as HttpURLConnection
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 35_000
+            conn.instanceFollowRedirects = false
+            conn.setRequestProperty("User-Agent", "AstroResize-Updater")
+            conn.setRequestProperty("Accept", "*/*")
+            val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_MOVED_TEMP
+                || code == HttpURLConnection.HTTP_MOVED_PERM
+                || code == HttpURLConnection.HTTP_SEE_OTHER
+                || code == 307 || code == 308
+            ) {
+                val loc = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (loc.isNullOrBlank()) error("Empty redirect")
+                currentUrl = URL(URL(currentUrl), loc).toString()
+                redirects++
+            } else {
+                return conn
+            }
+        }
+        error("Too many redirects")
+    }
+
     private fun fetchLatestRelease(installedVersion: String): ReleaseUpdateInfo? {
-        val obj = fetchJsonObjectOrNull(API_LATEST) ?: fetchFirstNonDraftFromList() ?: return null
+        val obj = fetchNewestReleaseWithApk() ?: fetchJsonObjectOrNull(API_LATEST) ?: fetchFirstNonDraftFromList() ?: return null
         val tag = obj.optString("tag_name").trim().ifEmpty { return null }
         val title = obj.optString("name").trim().ifEmpty { tag }
         val rawBody = obj.optString("body").trim()
@@ -317,6 +345,33 @@ internal object SoftwareUpdateManager {
                 val body = conn.inputStream.bufferedReader().readText()
                 JSONObject(body).takeIf { !it.optBoolean("draft", false) }
             } else null
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun fetchNewestReleaseWithApk(): JSONObject? {
+        val conn = openConnection(API_LIST)
+        return try {
+            if (conn.responseCode !in 200..299) return null
+            val arr = JSONArray(conn.inputStream.bufferedReader().readText())
+            var best: JSONObject? = null
+            var bestTag = ""
+            var bestTitle = ""
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                if (item.optBoolean("draft", false)) continue
+                val tag = item.optString("tag_name").trim()
+                val title = item.optString("name").trim()
+                if (best == null || isRemoteNewer(bestTag.ifEmpty { bestTitle }, tag, title)) {
+                    best = item
+                    bestTag = tag
+                    bestTitle = title
+                }
+            }
+            best
+        } catch (_: Throwable) {
+            null
         } finally {
             conn.disconnect()
         }

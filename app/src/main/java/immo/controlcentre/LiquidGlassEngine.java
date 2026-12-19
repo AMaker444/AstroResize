@@ -367,42 +367,46 @@ public final class LiquidGlassEngine {
             + "        rawCol = clamp(vec3(u_wallpaper.eval(u_crop.xy + uv * u_crop.zw).rgb), 0.0, 1.0);\n"
             + "    }\n"
             + "    float bgLuma = dot(rawCol, vec3(0.2126, 0.7152, 0.0722));\n"
-            + "    vec3 vividBg = clamp(mix(vec3(bgLuma), rawCol, 1.48), 0.0, 1.0);\n"
+            + "    // Authentic ColorOS 17 Material Blur chroma boost (rich luminous wallpaper color, zero muddy grey!)\n"
+            + "    vec3 vividBg = clamp(mix(vec3(bgLuma), rawCol, 1.62), 0.0, 1.0);\n"
+            + "    vec3 luminousBg = clamp(vividBg * 1.18 + vec3(0.05), 0.0, 1.0);\n"
             + "\n"
             + "    vec4 color = vec4(0.0);\n"
             + "    if (u_rimOnly < 0.5) {\n"
+            + "        // ColorOS 17 luminous frosted glass body: pulls 64% live wallpaper hue so tiles/cards NEVER turn muddy grey!\n"
             + "        vec3 bodyRgb = (u_hasWallpaper > 0.5 && u_baseColor.a < 0.78)\n"
-            + "                ? mix(u_baseColor.rgb, vividBg, 0.22)\n"
+            + "                ? mix(u_baseColor.rgb, luminousBg, 0.64)\n"
             + "                : u_baseColor.rgb;\n"
             + "        color = vec4(bodyRgb * u_baseColor.a, u_baseColor.a);\n"
             + "        if (u_shadow > 0.5) {\n"
-            + "            color = blendShadowColor(rectData, color, d, fragCoord);\n"
+            + "            // Crisp subtle outer depth bevel only (zero dark center patch!)\n"
+            + "            float rimShade = smoothstep(-max(u_shadowArray[13], 4.0), 0.0, d) * u_shadowArray[5] * 0.22;\n"
+            + "            color.rgb = mix(color.rgb, luminousBg * 0.95, clamp(rimShade, 0.0, 0.12));\n"
             + "        }\n"
             + "        if (u_optics > 0.5) {\n"
-            + "            float g = clamp((bgLuma - 0.58) * 1.6, 0.0, 1.0);\n"
+            + "            float g = clamp((bgLuma - 0.62) * 1.5, 0.0, 1.0);\n"
             + "            float optA = u_opticsArray[3] * (1.0 - g) * (1.0 - g) * (1.0 - smoothstep(0.0, max(u_opticsArray[8], 10.0), -d));\n"
-            + "            vec3 optTint = mix(vividBg * 1.35 + vec3(0.06), vec3(1.0), 0.16);\n"
+            + "            vec3 optTint = mix(vividBg * 1.44 + vec3(0.08), vec3(1.0), 0.20);\n"
             + "            color.rgb = clamp(color.rgb + optTint * optA, 0.0, 1.0);\n"
-            + "            color.a = clamp(color.a + optA * 0.45, 0.0, 1.0);\n"
+            + "            color.a = clamp(color.a + optA * 0.40, 0.0, 1.0);\n"
             + "        }\n"
             + "    }\n"
             + "\n"
             + "    if (u_edge > 0.5) {\n"
             + "        float lineAlpha = computeEdgeMask(rectData, d);\n"
             + "        if (lineAlpha > 0.002) {\n"
-            + "            float gray = clamp(bgLuma * 1.2, 0.0, 1.0);\n"
+            + "            float gray = clamp(bgLuma * 1.15, 0.0, 1.0);\n"
             + "            float edgeImprove = (1.0 - gray);\n"
-            + "            edgeImprove *= edgeImprove; edgeImprove *= edgeImprove; edgeImprove *= 0.12;\n"
+            + "            edgeImprove *= edgeImprove; edgeImprove *= edgeImprove; edgeImprove *= 0.16;\n"
             + "            vec3 lifted = clamp(vividBg + vec3(edgeImprove), 0.0, 1.0);\n"
             + "            vec3 uLineCol = vec3(u_edgeArray[0], u_edgeArray[1], u_edgeArray[2]);\n"
-            + "            // Exact ColorOS 17 BlurDrawableShaderStrokeStringKt EdgeType.OVERLAY (step(uLineCol, 0.5) -> vivid hue glow!)\n"
-            + "            vec3 edgeTint = uLineCol * 0.88;\n"
+            + "            vec3 edgeTint = uLineCol * 0.90;\n"
             + "            vec3 overRgb = mix(2.0 * lifted * edgeTint, vec3(1.0) - 2.0 * (vec3(1.0) - lifted) * (vec3(1.0) - edgeTint), step(edgeTint, vec3(0.5)));\n"
-            + "            vec3 boostRgb = clamp(lifted * 1.48 + vec3(0.04), 0.0, 1.0);\n"
+            + "            vec3 boostRgb = clamp(lifted * 1.62 + vec3(0.09), 0.0, 1.0);\n"
             + "            vec3 glowRgb = (u_hasWallpaper > 0.5)\n"
-            + "                    ? clamp(mix(overRgb, boostRgb, 0.45), 0.0, 1.0)\n"
-            + "                    : clamp(uLineCol * 0.58, 0.0, 1.0);\n"
-            + "            float eA = clamp(lineAlpha * 0.92, 0.0, 0.96);\n"
+            + "                    ? clamp(mix(overRgb, boostRgb, 0.52), 0.0, 1.0)\n"
+            + "                    : clamp(uLineCol * 0.68, 0.0, 1.0);\n"
+            + "            float eA = clamp(lineAlpha * 0.96, 0.0, 0.98);\n"
             + "            color.rgb = color.rgb * (1.0 - eA) + glowRgb * eA;\n"
             + "            color.a = clamp(color.a * (1.0 - eA) + eA, 0.0, 1.0);\n"
             + "        }\n"
@@ -1154,18 +1158,19 @@ public final class LiquidGlassEngine {
                 return Color.argb(Math.min(242, Math.max(98, alpha)), Color.red(acc), Color.green(acc), Color.blue(acc));
             }
             if (dark) {
-                // Real ColorOS 17 translucent obsidian glass (lets live wallpaper colors shine richly through!)
-                int couiA = Math.round((isNotif ? 62f : 52f) + (isNotif ? 68f : 64f) * tintNorm);
-                return Color.argb(Math.min(148, Math.max(38, couiA)), 28, 30, 38);
+                // ColorOS 17 luminous cool-frosted Material Blur (matches 1000203930.jpg: zero flat grey overlay!)
+                int couiA = Math.round((isNotif ? 56f : 44f) + (isNotif ? 52f : 44f) * tintNorm);
+                return Color.argb(Math.min(124, Math.max(36, couiA)), 118, 134, 164);
             }
             if (cfg.autoDarkenLightBg() && !cfg.blackIconsAndFont() && !isNotif) {
                 float darkStr = cfg.darkenStrengthPercent() / 100f;
-                int shade = Math.round(126f - 76f * darkStr);
-                int couiA = Math.round(54f + 56f * tintNorm + 26f * darkStr);
-                return Color.argb(Math.min(152, Math.max(40, couiA)), shade, Math.min(255, shade + 4), Math.min(255, shade + 12));
+                int shade = Math.round(128f - 48f * darkStr);
+                int couiA = Math.round(42f + 42f * tintNorm + 20f * darkStr);
+                return Color.argb(Math.min(122, Math.max(34, couiA)), shade, Math.min(255, shade + 8), Math.min(255, shade + 18));
             }
-            int lightA = Math.round((isNotif ? 68f : 54f) + (isNotif ? 56f : 48f) * tintNorm);
-            return Color.argb(Math.min(138, Math.max(36, lightA)), 204, 212, 226);
+            // ColorOS 17 Light Mode: translucent frosted crystal glass (zero milky white wash!)
+            int lightA = Math.round((isNotif ? 46f : 34f) + (isNotif ? 38f : 32f) * tintNorm);
+            return Color.argb(Math.min(96, Math.max(28, lightA)), 166, 180, 204);
         }
 
         if (cfg.style() == PanelSettings.LiquidGlass.STYLE_EDGE_LIGHTING) {
@@ -1356,7 +1361,9 @@ public final class LiquidGlassEngine {
                 float density = Math.max(1f, android.content.res.Resources.getSystem().getDisplayMetrics().density);
                 float r = Math.max(1f, Math.min(radiusPx, Math.min(w, h) * 0.5f));
                 boolean isCircle = Math.abs(w - h) <= Math.min(w, h) * 0.16f && r >= Math.min(w, h) * 0.45f;
-                boolean isCapsule = !isCircle && r >= Math.min(w, h) * 0.49f;
+                // Small pills (<= 66dp height, e.g. Lock Screen Capsule) use pure circular sdRoundBox (weight=2.0)
+                // so left & right ends are 100% pure semicircles matching the circular Flashlight & Camera buttons!
+                boolean isCapsule = !isCircle && r >= Math.min(w, h) * 0.49f && Math.min(w, h) > 66f * density;
                 float weight = isCapsule ? 1.0f : 2.0f;
                 boolean edgeOn = cfg.edgeLighting();
                 float perfHiMul = cfg.lowPerformanceMode() ? 0.72f : 1.0f;
@@ -1470,7 +1477,7 @@ public final class LiquidGlassEngine {
                     try {
                         float density = Math.max(1f, android.content.res.Resources.getSystem().getDisplayMetrics().density);
                         boolean isCircle = Math.abs(w - h) <= Math.min(w, h) * 0.16f && r >= Math.min(w, h) * 0.45f;
-                        boolean isCapsule = !isCircle && r >= Math.min(w, h) * 0.49f;
+                        boolean isCapsule = !isCircle && r >= Math.min(w, h) * 0.49f && Math.min(w, h) > 66f * density;
                         float weight = isCapsule ? 1.0f : 2.0f;
                         float tiltShift = (cfg.tiltReactive() && !cfg.lowPerformanceMode() && edgeOn)
                                 ? ((float) Math.atan2(sLightY, sLightX) / (float) (2.0 * Math.PI))
@@ -1607,6 +1614,7 @@ public final class LiquidGlassEngine {
         private int accentColor = 0;
         private boolean allowHighlight = true;
         private boolean isNotifCard = false;
+        private boolean rimOnlyMode = false;
         private float opacityScale = 1f;
         private int drawableAlpha = 255;
 
@@ -1620,6 +1628,7 @@ public final class LiquidGlassEngine {
             this.accentColor = accentColor;
             this.allowHighlight = allowHighlight;
             this.isNotifCard = isNotifCard;
+            this.rimOnlyMode = false;
             this.opacityScale = clamp(opacityScale, 0f, 1f);
             invalidateSelf();
         }
@@ -1631,6 +1640,20 @@ public final class LiquidGlassEngine {
             }
         }
 
+        public void configureRimOnly(PanelSettings.LiquidGlass cfg, float radiusPx,
+                                     boolean darkSurface, float alphaMul) {
+            this.config = cfg != null ? cfg : PanelSettings.DEFAULT_LIQUID_GLASS;
+            this.cornerRadiusPx = Math.max(0f, radiusPx);
+            this.dark = darkSurface;
+            this.active = false;
+            this.accentColor = 0;
+            this.allowHighlight = true;
+            this.isNotifCard = false;
+            this.opacityScale = clamp(alphaMul, 0f, 1f);
+            this.rimOnlyMode = true;
+            invalidateSelf();
+        }
+
         @Override public void draw(Canvas canvas) {
             Rect b = getBounds();
             if (b.isEmpty() || !config.enabled() || drawableAlpha <= 1) return;
@@ -1638,7 +1661,11 @@ public final class LiquidGlassEngine {
             float r = cornerRadiusPx > 0f ? cornerRadiusPx : Math.min(rectF.width(), rectF.height()) * 0.34f;
             float totalAlpha = (drawableAlpha / 255f) * opacityScale;
             if (getCallback() instanceof View cbView) painter.setHostView(cbView);
-            painter.draw(canvas, rectF, r, config, dark, active, accentColor, totalAlpha, allowHighlight, isNotifCard);
+            if (rimOnlyMode) {
+                painter.drawRimOnly(canvas, rectF, r, config, dark, totalAlpha);
+            } else {
+                painter.draw(canvas, rectF, r, config, dark, active, accentColor, totalAlpha, allowHighlight, isNotifCard);
+            }
         }
 
         @Override public void setAlpha(int alpha) {

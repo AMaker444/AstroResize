@@ -8,9 +8,12 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.res.AssetManager;
 import android.database.ContentObserver;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Shader;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -21,6 +24,8 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.os.UserManager;
 import android.provider.Settings;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.util.Log;
 import android.util.LruCache;
 import android.util.TypedValue;
@@ -80,6 +85,8 @@ public final class NativeLockClockResizeHooker {
     public static final String ACTION_SYNC = "astro.resize.ACTION_LOCK_CLOCK_RESIZE";
     public static final String KEY_TALL = "astro_lock_clock_tall";
     public static final String KEY_WEIGHT = "astro_lock_clock_weight";
+    public static final String KEY_GLOW = "astro_lock_clock_glow";
+    private static final int GLOW_APPLIED_TAG = 0x5A7B5809;
     private static final String PREFS_LOCAL = "astro_lock_clock_prefs";
 
     private static final int SAVED_STATE_TAG = 0x5A7B5801;
@@ -87,6 +94,7 @@ public final class NativeLockClockResizeHooker {
     private static final int SAVED_TIMEVIEW_MARGIN_T_TAG = 0x5A7B5803;
     private static final int SAVED_ROW_MARGIN_T_TAG = 0x5A7B5804;
     private static final int MODIFIED_TAG = 0x5A7B5805;
+    private static final int DATE_MOVED_TAG = 0x5A7B580A;
 
     private static final int STYLE_CENTER_H = 0;
     private static final int STYLE_START_H = 1;
@@ -99,14 +107,14 @@ public final class NativeLockClockResizeHooker {
     // Exact ColorOS 17 width & max HGHT calibration per clock style:
     private static final float CENTER_WIDTH_BASE = 0.86f;
     private static final float CENTER_WIDTH_BOOST = 0.16f;   // 0.86x -> 1.02x
-    private static final float START_H_WIDTH_BASE = 0.82f;
-    private static final float START_H_WIDTH_BOOST = 0.12f;  // 0.82x -> 0.94x
-    private static final float STACKED_WIDTH_BASE = 0.84f;
-    private static final float STACKED_WIDTH_BOOST = 0.10f;  // 0.84x -> 0.94x
+    private static final float START_H_WIDTH_BASE = 0.76f;
+    private static final float START_H_WIDTH_BOOST = 0.08f;  // 0.76x -> 0.84x (zero right clip at bold weight!)
+    private static final float STACKED_WIDTH_BASE = 0.88f;
+    private static final float STACKED_WIDTH_BOOST = 0.12f;  // 0.88x -> 1.00x (clean ColorOS 17 1000203912.jpg proportion!)
 
     private static final int CENTER_MAX_HGHT = 1000;
-    private static final int START_H_MAX_HGHT = 940;
-    private static final int STACKED_MAX_HGHT = 520;         // Stops cleanly ~64% down (above "Pinch to crop"!)
+    private static final int START_H_MAX_HGHT = 960;
+    private static final int STACKED_MAX_HGHT = 720;         // Exact ColorOS 17 1000203912_2.jpg span (date shifts to top-right!)
 
     // ColorOS 17 `TextFontHeightUtil.c` Lock Screen Notification compact caps (`KeyguardSmall`):
     // Keeps stylish OPPOBigClock06.ttf (NEVER drops to stock font unless userTall == 0!) while leaving crisp room for cards!
@@ -122,6 +130,7 @@ public final class NativeLockClockResizeHooker {
         final int padL, padT, padR, padB;
         final int gravity;
         final boolean includeFontPadding;
+        final int lpWidth;
         final int lpHeight;
         final int topMargin;
         final Boolean noSpaceH;
@@ -136,6 +145,7 @@ public final class NativeLockClockResizeHooker {
             this.gravity = tv.getGravity();
             this.includeFontPadding = tv.getIncludeFontPadding();
             ViewGroup.LayoutParams lp = tv.getLayoutParams();
+            this.lpWidth = lp != null ? lp.width : ViewGroup.LayoutParams.WRAP_CONTENT;
             this.lpHeight = lp != null ? lp.height : ViewGroup.LayoutParams.WRAP_CONTENT;
             this.topMargin = (lp instanceof ViewGroup.MarginLayoutParams mlp) ? mlp.topMargin : 0;
             this.noSpaceH = noSpaceH;
@@ -171,8 +181,51 @@ public final class NativeLockClockResizeHooker {
     private WeakReference<View> springFocusClockRef;
 
     private volatile int userWeight = DEFAULT_WEIGHT;
+    private volatile boolean clockContourGlow = false;
+    private SharedPreferences remotePrefs;
+    private SharedPreferences.OnSharedPreferenceChangeListener remotePrefsListener;
     private volatile int lastStyleMode = STYLE_CENTER_H;
     private volatile boolean lockNotificationsShowing = false;
+    private static volatile NativeLockClockResizeHooker sSysUiInstance;
+    private static volatile boolean sExtNotifOverrideActive = false;
+    private static volatile boolean sExtNotifCompactClock = false;
+
+    public static void setExternalLockNotifOverride(boolean active, boolean compactClock) {
+        boolean changed = (sExtNotifOverrideActive != active) || (sExtNotifCompactClock != compactClock);
+        sExtNotifOverrideActive = active;
+        sExtNotifCompactClock = compactClock;
+        NativeLockClockResizeHooker inst = sSysUiInstance;
+        if (changed && inst != null && !inst.closed) {
+            inst.main.post(() -> {
+                if (!inst.closed) {
+                    inst.driveSpringTo(inst.targetEffectiveTall(), 0f, null);
+                }
+            });
+        }
+    }
+
+    public static float getLiveLockClockBottomScreenY() {
+        NativeLockClockResizeHooker inst = sSysUiInstance;
+        if (inst == null || inst.closed) return 0f;
+        int[] loc = new int[2];
+        float bestBottom = 0f;
+        for (View v : new ArrayList<>(inst.trackedClocks)) {
+            if (v == null || !v.isAttachedToWindow() || !v.isShown() || !(v instanceof ViewGroup vg)) continue;
+            View single = findByClassNameContains(vg, "SingleClockView", 0);
+            View scan = single != null ? single : vg;
+            List<TextView> texts = new ArrayList<>();
+            collectAllVisibleTextViewsStatic(scan, texts);
+            for (TextView tv : texts) {
+                if (tv.getWidth() <= 2 || tv.getHeight() <= 2) continue;
+                try {
+                    tv.getLocationOnScreen(loc);
+                    float b = loc[1] + computeTextViewInkBottomLocal(tv);
+                    if (b > bestBottom) bestBottom = b;
+                } catch (Throwable ignored) {}
+            }
+        }
+        return bestBottom;
+    }
     private volatile boolean applyingFontInternally = false;
     private volatile boolean closed;
 
@@ -223,13 +276,29 @@ public final class NativeLockClockResizeHooker {
     private NativeLockClockResizeHooker(XposedModule module, boolean isWallpapersEditor) {
         this.module = module;
         this.isWallpapersEditor = isWallpapersEditor;
+        try {
+            remotePrefs = module.getRemotePreferences(PanelSettings.PREFERENCES);
+            if (remotePrefs != null) {
+                clockContourGlow = PanelSettings.readNotifStack(remotePrefs).clockContourGlow();
+                remotePrefsListener = (sp, key) -> {
+                    if (PanelSettings.NOTIF_STACK.equals(key)) {
+                        try {
+                            clockContourGlow = PanelSettings.readNotifStack(remotePrefs).clockContourGlow();
+                            main.post(this::refreshTrackedClocks);
+                        } catch (Throwable ignored) {}
+                    }
+                };
+                remotePrefs.registerOnSharedPreferenceChangeListener(remotePrefsListener);
+            }
+        } catch (Throwable ignored) {}
     }
 
     public static NativeLockClockResizeHooker install(XposedModule module, ClassLoader loader, boolean isWallpapersEditor) {
         try {
             NativeLockClockResizeHooker hooker = new NativeLockClockResizeHooker(module, isWallpapersEditor);
             int count = hooker.installHooks(loader);
-            module.log(Log.INFO, TAG, "AstroResize V15.5 NativeLockClockResizeHooker ("
+            if (!isWallpapersEditor) sSysUiInstance = hooker;
+            module.log(Log.INFO, TAG, "AstroResize V16.4 NativeLockClockResizeHooker ("
                     + (isWallpapersEditor ? "WallpapersEditor" : "SystemUI") + ") active (" + count + " hooks)");
             return hooker;
         } catch (Throwable t) {
@@ -240,10 +309,14 @@ public final class NativeLockClockResizeHooker {
 
     public void close() {
         closed = true;
+        if (sSysUiInstance == this) sSysUiInstance = null;
         activeDragOverlay = null;
         stopSpring();
         if (registeredContext != null && syncReceiver != null) {
             try { registeredContext.unregisterReceiver(syncReceiver); } catch (Throwable ignored) {}
+        }
+        if (remotePrefs != null && remotePrefsListener != null) {
+            try { remotePrefs.unregisterOnSharedPreferenceChangeListener(remotePrefsListener); } catch (Throwable ignored) {}
         }
         syncReceiver = null;
         registeredContext = null;
@@ -286,7 +359,9 @@ public final class NativeLockClockResizeHooker {
      */
     private float targetEffectiveTallForStyle(int styleMode) {
         if (userTall <= 0.03f) return 0f;
-        if (!isWallpapersEditor && lockNotificationsShowing) {
+        boolean shouldCompact = !isWallpapersEditor
+                && (sExtNotifOverrideActive ? sExtNotifCompactClock : lockNotificationsShowing);
+        if (shouldCompact) {
             float cap = switch (styleMode) {
                 case STYLE_STACKED_V -> NOTIF_CAP_STACKED_V;
                 case STYLE_START_H -> NOTIF_CAP_START_H;
@@ -557,12 +632,70 @@ public final class NativeLockClockResizeHooker {
                             }
                             View ownerRoot = findOwnerStyleClock(tv);
                             if (ownerRoot != null) {
-                                applyColorOs17TallFont(ownerRoot);
+                                // Post safely if newly inflated TextView isn't laid out yet (prevents vanishing on font switch!)
+                                if (tv.getWidth() <= 0 || tv.getTextSize() <= 4f) {
+                                    ownerRoot.post(() -> {
+                                        if (!closed && ownerRoot.isAttachedToWindow()) applyColorOs17TallFont(ownerRoot);
+                                    });
+                                } else {
+                                    applyColorOs17TallFont(ownerRoot);
+                                }
                             }
                         }
                     } catch (Throwable ignored) {}
                     return res;
                 }));
+
+                // 3. Hook CustomizedTextView.onDraw(Canvas) -> Authentic ColorOS 17 Translucent Glass Fill +
+                //    Crisp Luminous Edge Lighting Stroke around every clock glyph!
+                Method mOnDraw = null;
+                try { mOnDraw = ctvCls.getDeclaredMethod("onDraw", Canvas.class); } catch (NoSuchMethodException ignored) {}
+                if (mOnDraw == null) {
+                    try {
+                        Class<?> nsCls = findClass(pluginLoader, "com.oplus.keyguard.clock.base.widget.NoSpaceTextView");
+                        if (nsCls != null) mOnDraw = nsCls.getDeclaredMethod("onDraw", Canvas.class);
+                    } catch (NoSuchMethodException ignored) {}
+                }
+                if (mOnDraw != null) {
+                    mOnDraw.setAccessible(true);
+                    hooks.add(module.hook(mOnDraw).intercept(chain -> {
+                        if (closed || !clockContourGlow || !(chain.getThisObject() instanceof TextView tv)) {
+                            return chain.proceed();
+                        }
+                        if (!Boolean.TRUE.equals(tv.getTag(GLOW_APPLIED_TAG))) {
+                            return chain.proceed();
+                        }
+                        try {
+                            android.text.TextPaint tp = tv.getPaint();
+                            Paint.Style origStyle = tp.getStyle();
+                            float origStrokeW = tp.getStrokeWidth();
+                            Shader origShader = tp.getShader();
+                            int origColor = tv.getCurrentTextColor();
+                            float d = tv.getResources().getDisplayMetrics().density;
+
+                            // Pass 1: Translucent frosted glass interior (background subtly visible through digits!)
+                            Object res = chain.proceed();
+
+                            // Pass 2: Crisp ColorOS 17 luminous edge-lighting contour stroke around the glyph outline!
+                            if (!hasRedOneForegroundSpan(tv)) {
+                                tp.setStyle(Paint.Style.STROKE);
+                                tp.setStrokeJoin(Paint.Join.ROUND);
+                                tp.setStrokeWidth(1.55f * d);
+                                int h = Math.max(Math.round(80f * d), tv.getHeight());
+                                tp.setShader(new LinearGradient(0f, 0f, 0f, h,
+                                        new int[]{0xF5FFFFFF, 0xA8D8F0FF, 0xECFFFFFF},
+                                        new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP));
+                                chain.proceed();
+                                tp.setStyle(origStyle);
+                                tp.setStrokeWidth(origStrokeW);
+                                tp.setShader(origShader);
+                            }
+                            return res;
+                        } catch (Throwable ignored) {
+                            return chain.proceed();
+                        }
+                    }));
+                }
             }
         } catch (Throwable ignored) {}
     }
@@ -661,7 +794,7 @@ public final class NativeLockClockResizeHooker {
         if (styleClockCls != null) {
             String[] targetMethods = isWallpapersEditor
                     ? new String[]{"setStyleData", "v", "e", "r", "t", "setTime", "d"}
-                    : new String[]{"render", "onPluginLoad", "setStyleData", "onUiStateChanged", "onClockSizeChanged", "setTime"};
+                    : new String[]{"render", "onPluginLoad", "setStyleData", "onUiStateChanged", "onClockSizeChanged", "setTime", "setBlurWallpaperBitmap", "setWallpaperBitmap"};
             for (Method m : styleClockCls.getDeclaredMethods()) {
                 String mn = m.getName();
                 boolean match = false;
@@ -675,18 +808,41 @@ public final class NativeLockClockResizeHooker {
                         if (!closed && chain.getThisObject() instanceof View clockView) {
                             String styleArg = ("setStyleData".equals(mn) && m.getParameterCount() >= 1
                                     && chain.getArg(0) instanceof String s) ? s : null;
+                            if (("setBlurWallpaperBitmap".equals(mn) || "setWallpaperBitmap".equals(mn))
+                                    && m.getParameterCount() >= 1 && chain.getArg(0) instanceof Bitmap wpBmp) {
+                                WallpaperBackdropCache.onLockWallpaperBitmap(
+                                        clockView.getContext(), wpBmp, "setBlurWallpaperBitmap".equals(mn));
+                                return res;
+                            }
                             if ("onClockSizeChanged".equals(mn) && m.getParameterCount() >= 1
                                     && chain.getArg(0) instanceof Integer szState) {
                                 boolean smallNow = (szState == 1);
                                 if (smallNow != lockNotificationsShowing) {
                                     lockNotificationsShowing = smallNow;
-                                    driveSpringTo(targetEffectiveTall(), 0f, clockView);
+                                    stopSpring();
+                                    renderedTall = targetEffectiveTall();
+                                    springTargetTall = renderedTall;
                                 }
                             }
+                            if (!isWallpapersEditor && ("onPluginLoad".equals(mn) || "render".equals(mn) || "setStyleData".equals(mn))) {
+                                readState(clockView.getContext());
+                                renderedTall = targetEffectiveTall();
+                                springTargetTall = renderedTall;
+                            }
                             onClockViewReady(clockView, styleArg);
-                            if ("setStyleData".equals(mn) || "onPluginLoad".equals(mn)) {
-                                main.postDelayed(() -> onClockViewReady(clockView, styleArg), 80L);
-                                main.postDelayed(() -> onClockViewReady(clockView, styleArg), 260L);
+                            if ("setStyleData".equals(mn) || "onPluginLoad".equals(mn) || "render".equals(mn)) {
+                                main.postDelayed(() -> onClockViewReady(clockView, styleArg), 120L);
+                                main.postDelayed(() -> onClockViewReady(clockView, styleArg), 420L);
+                                if (!isWallpapersEditor) {
+                                    main.postDelayed(() -> {
+                                        if (!closed && clockView.isAttachedToWindow()) {
+                                            readState(clockView.getContext());
+                                            renderedTall = targetEffectiveTall();
+                                            springTargetTall = renderedTall;
+                                            onClockViewReady(clockView, styleArg);
+                                        }
+                                    }, 950L);
+                                }
                             }
                         }
                     } catch (Throwable ignored) {}
@@ -694,6 +850,28 @@ public final class NativeLockClockResizeHooker {
                 }));
                 count++;
             }
+        }
+
+        if (isWallpapersEditor && styleClockCls != null) {
+            try {
+                Method mVisRect = styleClockCls.getDeclaredMethod("getClockVisibleRect");
+                mVisRect.setAccessible(true);
+                hooks.add(module.hook(mVisRect).intercept(chain -> {
+                    Object res = chain.proceed();
+                    try {
+                        if (!closed && renderedTall > 0.03f && res instanceof Rect r
+                                && chain.getThisObject() instanceof View cv && cv.getHeight() > 100) {
+                            // Keep Depth toggle ALWAYS enabled when clock is stretched tall!
+                            int maxDepthBottom = r.top + Math.round(cv.getHeight() * 0.28f);
+                            if (r.bottom > maxDepthBottom) {
+                                return new Rect(r.left, r.top, r.right, maxDepthBottom);
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                    return res;
+                }));
+                count++;
+            } catch (Throwable ignored) {}
         }
 
         if (!isWallpapersEditor) {
@@ -712,8 +890,11 @@ public final class NativeLockClockResizeHooker {
                                     boolean smallNow = (szState == 1);
                                     if (smallNow != lockNotificationsShowing) {
                                         lockNotificationsShowing = smallNow;
+                                        stopSpring();
+                                        renderedTall = targetEffectiveTall();
+                                        springTargetTall = renderedTall;
                                         View cv = (fCtrlClockView != null && fCtrlClockView.get(chain.getThisObject()) instanceof View v) ? v : null;
-                                        driveSpringTo(targetEffectiveTall(), 0f, cv);
+                                        if (cv != null) applyColorOs17TallFont(cv);
                                     }
                                 }
                             } catch (Throwable ignored) {}
@@ -843,11 +1024,83 @@ public final class NativeLockClockResizeHooker {
         }
     }
 
+    /**
+     * Authentic ColorOS 17 Lock Screen Clock Contour Glow (`1000203929.jpg` & `1000203912.jpg`):
+     * Applies translucent glass digit luminosity + crisp glowing contour halo around every digit
+     * without affecting OnePlus red-1 spans or date text!
+     */
+    private static boolean hasRedOneForegroundSpan(TextView tv) {
+        if (tv == null) return false;
+        CharSequence txt = tv.getText();
+        if (txt instanceof Spanned sp) {
+            ForegroundColorSpan[] spans = sp.getSpans(0, sp.length(), ForegroundColorSpan.class);
+            if (spans != null && spans.length > 0) return true;
+        }
+        // Also check CustomizedTextView's `f` (isHourText red-one flag) or red currentTextColor!
+        int c = tv.getCurrentTextColor();
+        int r = Color.red(c), g = Color.green(c), b = Color.blue(c);
+        if (r > 180 && g < 90 && b < 90) return true;
+        if (txt != null && txt.toString().indexOf('1') >= 0) {
+            try {
+                Field fHour = findField(tv.getClass(), "f");
+                if (fHour != null && fHour.getType() == boolean.class && fHour.getBoolean(tv)) {
+                    return true;
+                }
+            } catch (Throwable ignored) {}
+        }
+        return false;
+    }
+
+    private void applyClockContourGlowToDigits(ViewGroup rootVg, boolean enableGlow) {
+        if (rootVg == null) return;
+        View timeView = findByClassNameContains(rootVg, "ClockTimeView", 0);
+        if (timeView == null) return;
+        List<TextView> digits = new ArrayList<>();
+        collectDigitTextViews(timeView, digits);
+        float d = rootVg.getResources().getDisplayMetrics().density;
+
+        for (TextView tv : digits) {
+            boolean wasGlow = Boolean.TRUE.equals(tv.getTag(GLOW_APPLIED_TAG));
+            if (!enableGlow && !wasGlow) continue;
+            tv.setTag(GLOW_APPLIED_TAG, enableGlow);
+            if (enableGlow) {
+                boolean hasRedOne = hasRedOneForegroundSpan(tv);
+                int curColor = tv.getCurrentTextColor();
+                int r = Color.red(curColor), g = Color.green(curColor), b = Color.blue(curColor);
+                if (hasRedOne) {
+                    // CRITICAL: NEVER set Paint.setShader() on a TextView with OnePlus Red '1' ForegroundColorSpan
+                    // (Skia Paint shaders override ForegroundColorSpan and turn the Red '1' white!).
+                    tv.getPaint().setShader(null);
+                    tv.setAlpha(0.90f);
+                    tv.setShadowLayer(7.0f * d, 0f, 0f, Color.argb(150, 255, 195, 200));
+                } else {
+                    // Authentic ColorOS 17 translucent frosted glass fill + crisp edge lighting glow!
+                    int h = Math.max(Math.round(80f * d), tv.getHeight());
+                    int topCol = Color.argb(206, Math.min(255, r + 24), Math.min(255, g + 28), Math.min(255, b + 34));
+                    int midCol = Color.argb(138, Math.min(255, r + 8), Math.min(255, g + 14), Math.min(255, b + 24));
+                    int botCol = Color.argb(202, Math.min(255, r + 22), Math.min(255, g + 26), Math.min(255, b + 36));
+                    Shader grad = new LinearGradient(0f, 0f, 0f, h,
+                            new int[]{topCol, midCol, botCol}, new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP);
+                    tv.getPaint().setShader(grad);
+                    tv.setAlpha(1.0f);
+                    tv.setShadowLayer(3.8f * d, 0f, 0f, Color.argb(135, 225, 244, 255));
+                }
+                tv.invalidate();
+            } else {
+                tv.getPaint().setShader(null);
+                tv.setAlpha(1.0f);
+                tv.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT);
+                tv.invalidate();
+            }
+        }
+    }
+
     private void applyColorOs17TallFont(View styleClockRoot) {
         if (!(styleClockRoot instanceof ViewGroup rootVg)) return;
         float effTall = clamp(renderedTall, 0f, 1.04f);
         boolean active = effTall > 0.025f;
         boolean wasModified = Boolean.TRUE.equals(rootVg.getTag(MODIFIED_TAG));
+        applyClockContourGlowToDigits(rootVg, clockContourGlow);
         if (!active && !wasModified) return;
         rootVg.setTag(MODIFIED_TAG, active);
 
@@ -865,9 +1118,14 @@ public final class NativeLockClockResizeHooker {
             View singleClock = findByClassNameContains(rootVg, "SingleClockView", 0);
             ensureWrapHeight(timeView, active);
             if (singleClock != null) ensureWrapHeight(singleClock, active);
+            // When resetting to stock (!active), ALWAYS clear top-right date offset cleanly!
+            if (!active) {
+                positionSideStackedDateAndClock(rootVg, singleClock, timeView, false,
+                        styleClockRoot.getResources().getDisplayMetrics().density);
+            }
 
             float density = styleClockRoot.getResources().getDisplayMetrics().density;
-            applyCleanClockTimeTopMargin(timeView, active, density);
+            applyCleanClockTimeTopMargin(timeView, singleClock, active, density);
 
             List<TextView> digitViews = new ArrayList<>();
             collectDigitTextViews(timeView, digitViews);
@@ -884,10 +1142,13 @@ public final class NativeLockClockResizeHooker {
             int styleMode = stackedTwoLine ? STYLE_STACKED_V
                     : (isCenterHoriz ? STYLE_CENTER_H : STYLE_START_H);
             lastStyleMode = styleMode;
+            positionSideStackedDateAndClock(rootVg, singleClock, timeView, active && stackedTwoLine && effTall > 0.18f, density);
 
             // Clamp effective tallness to ColorOS 17 `KeyguardSmall` cap when Lock Screen notifications show!
             float styleTall = effTall;
-            if (!isWallpapersEditor && lockNotificationsShowing && active) {
+            boolean shouldCompactNow = !isWallpapersEditor
+                    && (sExtNotifOverrideActive ? sExtNotifCompactClock : lockNotificationsShowing);
+            if (shouldCompactNow && active) {
                 float cap = switch (styleMode) {
                     case STYLE_STACKED_V -> NOTIF_CAP_STACKED_V;
                     case STYLE_START_H -> NOTIF_CAP_START_H;
@@ -924,9 +1185,9 @@ public final class NativeLockClockResizeHooker {
             }
 
             for (TextView tv : digitViews) {
-                // Capture SavedTextViewState ONCE per TextView (NEVER null it out!) -> eliminates 0.86x compounding!
                 SavedTextViewState saved = tv.getTag(SAVED_STATE_TAG) instanceof SavedTextViewState s ? s : null;
                 if (saved == null) {
+                    if (tv.getTextSize() <= 4f) continue;
                     saved = new SavedTextViewState(tv, readNoSpaceBoolean(tv, "h"));
                     tv.setTag(SAVED_STATE_TAG, saved);
                 }
@@ -951,21 +1212,28 @@ public final class NativeLockClockResizeHooker {
                     boolean isBottomStacked = stackedTwoLine && isBottomRowTextView(tv, exactMinuteTv, digitViews);
                     int topHeadroom = isBottomStacked
                             ? Math.round(2f * density)
-                            : Math.max(Math.round(4f * density), Math.round(saved.textSizePx * 0.22f));
-                    int padTop = Math.max(0, (tmpFm.ascent - tmpBounds.top) + topHeadroom);
+                            : Math.max(Math.round(4f * density), Math.round(saved.textSizePx * 0.14f));
+                    int ascentMag = Math.max(Math.round(matchedPx * 0.68f), -tmpFm.ascent);
+                    int boundsTop = tmpBounds.top < 0 ? tmpBounds.top : -Math.round(matchedPx * 0.68f);
+                    // Analytical FreeType floor for OPPOBigClock06.ttf (bounds.bottom = 0.08..3.54 * textSize across HGHT 1..1000)
+                    // guarantees digits NEVER get horizontally chopped or vanish during drag or style switches!
+                    int analyticalBottom = Math.round(matchedPx * (0.09f + 3.46f * (targetHght / 1000f)));
+                    int inkBottomFromBaseline = Math.max(tmpBounds.bottom, analyticalBottom);
 
-                    int layoutH = Math.max(1, tmpFm.descent - tmpFm.ascent);
-                    int inkH = Math.max(1, tmpBounds.bottom - tmpBounds.top);
-                    int minDesiredH = topHeadroom + inkH + Math.round(5f * density);
-                    int rawPadBottom = (tmpBounds.bottom - tmpFm.descent) + Math.round(4f * density);
-                    int safePadBottom = Math.max(rawPadBottom, minDesiredH - layoutH - padTop);
-                    tv.setPadding(saved.padL, padTop, saved.padR, safePadBottom);
+                    int padTop = Math.max(0, (-ascentMag - boundsTop) + topHeadroom);
+                    // ZERO negative paddingBottom EVER! Use exact height = baseline + inkBottom + breathing pad!
+                    tv.setPadding(saved.padL, padTop, saved.padR, 0);
+                    int exactHeightPx = padTop + ascentMag + inkBottomFromBaseline + Math.round(6f * density);
 
                     ViewGroup.LayoutParams lp = tv.getLayoutParams();
                     if (lp != null) {
                         boolean lpChanged = false;
-                        if (lp.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
-                            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                        if (lp.width > 0) {
+                            lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+                            lpChanged = true;
+                        }
+                        if (lp.height != exactHeightPx) {
+                            lp.height = exactHeightPx;
                             lpChanged = true;
                         }
                         if (isBottomStacked && tv == minuteRowTarget && lp instanceof ViewGroup.MarginLayoutParams mlp) {
@@ -992,6 +1260,10 @@ public final class NativeLockClockResizeHooker {
                     ViewGroup.LayoutParams lp = tv.getLayoutParams();
                     if (lp != null) {
                         boolean lpChanged = false;
+                        if (lp.width != saved.lpWidth) {
+                            lp.width = saved.lpWidth;
+                            lpChanged = true;
+                        }
                         if (lp.height != saved.lpHeight) {
                             lp.height = saved.lpHeight;
                             lpChanged = true;
@@ -1008,13 +1280,23 @@ public final class NativeLockClockResizeHooker {
                 }
             }
 
+            View clockContainer = findByClassNameContains(rootVg, "ClockContainer", 0);
             if (!active) {
+                // Force fresh WRAP_CONTENT measurement on ClockTimeView & its hour/minute rows so `02 / 30` NEVER leaves a gap!
+                if (timeView instanceof ViewGroup tvVg) {
+                    for (int ci = 0; ci < tvVg.getChildCount(); ci++) {
+                        View rc = tvVg.getChildAt(ci);
+                        if (rc != null) { rc.forceLayout(); rc.requestLayout(); }
+                    }
+                }
                 timeView.forceLayout();
                 if (singleClock != null) singleClock.forceLayout();
+                if (clockContainer != null) clockContainer.forceLayout();
                 rootVg.forceLayout();
             }
             timeView.requestLayout();
             if (singleClock != null) singleClock.requestLayout();
+            if (clockContainer != null) clockContainer.requestLayout();
             rootVg.requestLayout();
 
             if (!isWallpapersEditor) {
@@ -1027,6 +1309,19 @@ public final class NativeLockClockResizeHooker {
                 EditorHandleOverlay ov = clockToOverlay.get(styleClockRoot);
                 if (ov != null) {
                     ov.post(ov::syncHandleBounds);
+                    if (!active) {
+                        final View scFinal = singleClock;
+                        final View ccFinal = clockContainer;
+                        main.postDelayed(() -> {
+                            if (!closed && rootVg.isAttachedToWindow()) {
+                                if (scFinal != null) { scFinal.forceLayout(); scFinal.requestLayout(); }
+                                if (ccFinal != null) { ccFinal.forceLayout(); ccFinal.requestLayout(); }
+                                rootVg.forceLayout();
+                                rootVg.requestLayout();
+                                ov.syncHandleBounds();
+                            }
+                        }, 60L);
+                    }
                 }
             }
         } finally {
@@ -1140,7 +1435,7 @@ public final class NativeLockClockResizeHooker {
         }
     }
 
-    private void applyCleanClockTimeTopMargin(View timeView, boolean active, float density) {
+    private void applyCleanClockTimeTopMargin(View timeView, View singleClock, boolean active, float density) {
         ViewGroup.LayoutParams lp = timeView.getLayoutParams();
         if (!(lp instanceof ViewGroup.MarginLayoutParams mlp)) return;
         if (active) {
@@ -1148,7 +1443,9 @@ public final class NativeLockClockResizeHooker {
                 timeView.setTag(SAVED_TIMEVIEW_MARGIN_T_TAG, mlp.topMargin);
             }
             int origM = timeView.getTag(SAVED_TIMEVIEW_MARGIN_T_TAG) instanceof Integer i ? i : 0;
-            int extraPx = isWallpapersEditor ? Math.round(4f * density) : Math.round(14f * density);
+            int extraPx = (lastStyleMode == STYLE_STACKED_V)
+                    ? 0
+                    : (isWallpapersEditor ? Math.round(4f * density) : Math.round(14f * density));
             int targetM = Math.max(origM, 0) + extraPx;
             if (mlp.topMargin != targetM) {
                 mlp.topMargin = targetM;
@@ -1161,6 +1458,47 @@ public final class NativeLockClockResizeHooker {
             }
             timeView.setTag(SAVED_TIMEVIEW_MARGIN_T_TAG, null);
         }
+    }
+
+    private void positionSideStackedDateAndClock(ViewGroup rootVg, View singleClock, View timeView,
+                                                 boolean sideTopRightMode, float density) {
+        if (!(singleClock instanceof ViewGroup scVg) || timeView == null) return;
+        if (!sideTopRightMode) {
+            // ALWAYS reset EVERY non-ClockTimeView child & timeView so date NEVER sticks at top-right on Center/Left styles!
+            for (int i = 0; i < scVg.getChildCount(); i++) {
+                View ch = scVg.getChildAt(i);
+                if (ch == null || ch == timeView) continue;
+                if (ch.getTranslationX() != 0f) ch.setTranslationX(0f);
+                if (ch.getTranslationY() != 0f) ch.setTranslationY(0f);
+                ch.setTag(DATE_MOVED_TAG, Boolean.FALSE);
+            }
+            if (timeView.getTranslationY() != 0f) timeView.setTranslationY(0f);
+            return;
+        }
+
+        View dateView = null;
+        for (int i = 0; i < scVg.getChildCount(); i++) {
+            View ch = scVg.getChildAt(i);
+            if (ch == null || ch == timeView || ch.getVisibility() != View.VISIBLE) continue;
+            if (ch.getHeight() > 0 && ch.getTop() <= timeView.getTop() + Math.round(32f * density)) {
+                dateView = ch;
+                break;
+            }
+        }
+        if (dateView == null) return;
+        dateView.setTag(DATE_MOVED_TAG, Boolean.TRUE);
+
+        int containerW = scVg.getWidth() > 0 ? scVg.getWidth() : rootVg.getWidth();
+        int dateW = dateView.getWidth();
+        int rightMargin = Math.max(Math.round(34f * density), Math.round(containerW * 0.09f));
+        float targetTx = (containerW > dateW + rightMargin && dateW > 10)
+                ? Math.max(0f, (containerW - rightMargin - dateW) - dateView.getLeft())
+                : 0f;
+        dateView.setTranslationX(targetTx);
+        dateView.setTranslationY(Math.round(8f * density));
+
+        float liftY = -Math.max(0, dateView.getHeight() - Math.round(6f * density));
+        timeView.setTranslationY(liftY);
     }
 
     private static void ensureWrapHeight(View v, boolean active) {
@@ -1441,7 +1779,7 @@ public final class NativeLockClockResizeHooker {
         void syncHandleBounds() {
             View clock = clockRef.get();
             if (!isEditorCardActive(clock) || getWidth() <= 20 || getHeight() <= 20) {
-                syncNativeEditBoxSuppression(clock, false);
+                syncNativeEditBoxSuppression(clock, true);
                 if (!visibleBox.isEmpty()) {
                     visibleBox.setEmpty();
                     invalidate();
@@ -1459,6 +1797,14 @@ public final class NativeLockClockResizeHooker {
             if (vg == null) return;
             View singleClock = findByClassNameContains(vg, "SingleClockView", 0);
             View timeView = findByClassNameContains(vg, "ClockTimeView", 0);
+            if (renderedTall > 0.025f && lastStyleMode == STYLE_STACKED_V && timeView != null) {
+                TextView minTv = resolveMinuteTextView(timeView);
+                if (minTv != null) {
+                    ViewParent mp = minTv.getParent();
+                    View rowT = (mp instanceof View mpv && mpv != timeView && mpv.getParent() == timeView) ? mpv : minTv;
+                    applyStackedRowGap(rowT, true, getResources().getDisplayMetrics().density);
+                }
+            }
 
             try {
                 getLocationOnScreen(myLoc);
@@ -1472,7 +1818,7 @@ public final class NativeLockClockResizeHooker {
             float uL = Float.MAX_VALUE, uT = Float.MAX_VALUE;
             float uR = -Float.MAX_VALUE, uB = -Float.MAX_VALUE;
 
-            View scanRoot = singleClock != null ? singleClock : (timeView != null ? timeView : vg);
+            View scanRoot = (lastStyleMode == STYLE_STACKED_V && renderedTall > 0.18f && timeView != null) ? timeView : (singleClock != null ? singleClock : (timeView != null ? timeView : vg));
             List<TextView> allClockTexts = new ArrayList<>();
             collectAllVisibleTextViewsStatic(scanRoot, allClockTexts);
 
@@ -1566,7 +1912,7 @@ public final class NativeLockClockResizeHooker {
 
             int action = event.getActionMasked();
             float dragRange = (lastStyleMode == STYLE_STACKED_V)
-                    ? Math.max(dp(185f), getHeight() * 0.44f)
+                    ? Math.max(dp(220f), getHeight() * 0.52f)
                     : Math.max(dp(170f), getHeight() * 0.42f);
             if (action == MotionEvent.ACTION_MOVE) {
                 float dy = event.getRawY() - startRawY;

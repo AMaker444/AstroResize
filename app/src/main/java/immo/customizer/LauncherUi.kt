@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -572,24 +573,27 @@ private fun OshinLauncherPreviewCard(
     val dockGlassCfg = config.toDockLiquidGlass()
     val folderGlassCfg = config.toFolderLiquidGlass()
     val isCoui = config.glassStyle() == PanelSettings.LiquidGlass.STYLE_COUI_GLASS
-    val dockHeightPreview = (config.dockHeightDp() * 0.90f).coerceIn(58f, 92f).dp
+    val dockHeightPreview = (config.dockHeightDp() * 0.84f).coerceIn(58f, 84.dp.value).dp
     val dockRadius = when (config.dockCornerMode()) {
         LauncherSettings.CORNER_MODE_CUSTOM -> config.dockCornerDp().coerceIn(0, 40).dp
         LauncherSettings.CORNER_MODE_ICON -> 22.dp
-        else -> if (isCoui) 26.dp else 32.dp
+        else -> if (isCoui) 26.dp else 30.dp
     }
-    val dockSidePad = (config.dockWidthMarginDp() * 0.65f).coerceIn(0f, 28f).dp
+    val dockSidePad = (config.dockWidthMarginDp() * 0.55f).coerceIn(0f, 24f).dp
     val folderRadius = when {
         config.folderBlurCornerDp() >= 0 -> config.folderBlurCornerDp().coerceIn(0, 54).dp
         config.folderFollowIconCorners() -> 22.dp
         else -> dockRadius
     }
+    val iconBorderMod = if (config.glassEnabled() && config.glassIcons()) {
+        Modifier.border(1.1.dp, Color.White.copy(alpha = 0.52f), SquircleShape(14.dp))
+    } else Modifier
 
-    Box(Modifier.fillMaxWidth().height(268.dp).clip(SquircleShape(26.dp))) {
+    Box(Modifier.fillMaxWidth().height(282.dp).clip(SquircleShape(26.dp))) {
         PreviewRealWallpaper(
             resId = R.drawable.ios_wallpaper,
-            blurDp = 3.dp,
-            scrimAlpha = 0.28f,
+            blurDp = 0.dp,
+            scrimAlpha = 0.14f,
         )
 
         Column(
@@ -597,83 +601,83 @@ private fun OshinLauncherPreviewCard(
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             when (tab) {
+                // TAB 0: Authentic ColorOS 17 Home Screen + 1x3 Frosted Folder + Material Blur Dock (`1000204091.jpg`)!
                 0 -> {
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Fri, 18 Dec", color = Color.White.copy(alpha = 0.90f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        Text("22:02", color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp)
+                    }
+
+                    // Middle Row: 1x3 Horizontal Frosted Glass Folder ("Google") + 2 Colorful App Icons (`1000204091.jpg`)!
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.Top,
                     ) {
-                        FastAgslGlassCard(
-                            glass = glass,
-                            enabled = config.glassEnabled() && config.glassDesktopCards(),
-                            shape = SquircleShape(24.dp),
-                            cornerRadiusDp = 24.dp,
-                            fallbackColor = Color(0xBB1E1F22),
-                            modifier = Modifier.size(112.dp),
-                        ) {
-                            Box(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
-                                Text("12", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.TopCenter))
-                                Text("6", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.BottomCenter))
-                                Text("9", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.CenterStart))
-                                Text("3", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.CenterEnd))
-                                Text("01:38", color = Color.White.copy(alpha = 0.92f), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            val folderGlass = config.glassEnabled() && config.glassFolders() && !config.hideFolderBg()
+                            FastAgslGlassCard(
+                                glass = folderGlassCfg,
+                                enabled = folderGlass,
+                                shape = SquircleShape(folderRadius.coerceAtMost(24.dp)),
+                                cornerRadiusDp = folderRadius.coerceAtMost(24.dp),
+                                fallbackColor = if (config.hideFolderBg()) Color.Transparent else Color(0x88385C78),
+                                modifier = Modifier.width(154.dp).height(58.dp),
+                            ) {
+                                Row(
+                                    Modifier.fillMaxSize().padding(horizontal = 9.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    listOf(
+                                        Triple(R.drawable.ic_dock_messages, Color.White, Color(0xFFE53935)),
+                                        Triple(R.drawable.ic_cc_wifi, Color.White, Color(0xFF1E88E5)),
+                                        Triple(R.drawable.ic_cc_play, Color.White, Color(0xFFFF0000)),
+                                    ).forEach { (ico, tileBg, tintCol) ->
+                                        Box(
+                                            Modifier.size(40.dp).clip(SquircleShape(12.dp)).background(tileBg).then(iconBorderMod),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            LauncherGlyph(ico, 20.dp, tintCol)
+                                        }
+                                    }
+                                }
+                            }
+                            if (!config.hideIconLabels()) {
+                                Spacer(Modifier.height(3.dp))
+                                Text("Google", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium)
                             }
                         }
 
-                        val folderGlass = config.glassEnabled() && config.glassFolders() && !config.hideFolderBg()
-                        FastAgslGlassCard(
-                            glass = folderGlassCfg,
-                            enabled = folderGlass,
-                            shape = SquircleShape(folderRadius),
-                            cornerRadiusDp = folderRadius,
-                            fallbackColor = if (config.hideFolderBg()) Color.Transparent else Color(0x9926282E),
-                            modifier = Modifier.size(112.dp),
-                        ) {
-                            Column(
-                                Modifier.fillMaxSize().padding(11.dp),
-                                verticalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Box(Modifier.size(41.dp).clip(SquircleShape(12.dp)).background(Color(0x99232428)), contentAlignment = Alignment.Center) {
-                                        LauncherGlyph(R.drawable.ic_cc_wifi, 20.dp, Color.White)
-                                    }
-                                    Box(Modifier.size(41.dp).clip(SquircleShape(12.dp)).background(Color(0x99232428)), contentAlignment = Alignment.Center) {
-                                        LauncherGlyph(R.drawable.ic_cc_cellular, 20.dp, Color.White)
-                                    }
+                        listOf(
+                            Triple(R.drawable.ic_cc_airplane, Color(0xFF29A9EB), "Telegram"),
+                            Triple(R.drawable.ic_dock_phone, Color(0xFF25D366), "WhatsApp"),
+                        ).forEach { (ico, bgCol, label) ->
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(
+                                    Modifier.size(54.dp).clip(SquircleShape(15.dp)).background(bgCol).then(iconBorderMod),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    LauncherGlyph(ico, 25.dp, Color.White)
                                 }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Box(Modifier.size(41.dp).clip(SquircleShape(12.dp)).background(Color(0x99232428)), contentAlignment = Alignment.Center) {
-                                        LauncherGlyph(R.drawable.ic_cc_play, 18.dp, Color.White)
-                                    }
-                                    Box(Modifier.size(41.dp).clip(SquircleShape(12.dp)).background(Color(0x99232428)), contentAlignment = Alignment.Center) {
-                                        LauncherGlyph(R.drawable.ic_cc_music_note, 19.dp, Color.White)
-                                    }
+                                if (!config.hideIconLabels()) {
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(label, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium)
                                 }
                             }
                         }
                     }
 
+                    // Bottom Page Dots + Authentic ColorOS 17 Frosted Material Blur Dock (`1000204091.jpg`)!
                     Column(
                         Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
-                        FastAgslGlassCard(
-                            glass = glass,
-                            enabled = config.glassEnabled(),
-                            shape = CircleShape,
-                            cornerRadiusDp = 11.dp,
-                            fallbackColor = Color(0x77202226),
-                            modifier = Modifier.height(20.dp),
-                        ) {
-                            Row(
-                                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                repeat(5) { i ->
-                                    Box(Modifier.size(4.5.dp).clip(CircleShape).background(Color.White.copy(alpha = if (i == 0) 0.96f else 0.42f)))
-                                }
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.width(12.dp).height(4.dp).clip(CircleShape).background(Color.White))
+                            repeat(3) {
+                                Box(Modifier.size(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.45f)))
                             }
                         }
 
@@ -683,7 +687,7 @@ private fun OshinLauncherPreviewCard(
                             enabled = dockGlass,
                             shape = SquircleShape(dockRadius),
                             cornerRadiusDp = dockRadius,
-                            fallbackColor = Color(0x8824262B).copy(alpha = (config.dockOpacityPercent() / 100f * 0.65f).coerceIn(0.08f, 0.72f)),
+                            fallbackColor = Color(0x88325470).copy(alpha = (config.dockOpacityPercent() / 100f * 0.65f).coerceIn(0.08f, 0.72f)),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = dockSidePad)
@@ -695,17 +699,16 @@ private fun OshinLauncherPreviewCard(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 listOf(
-                                    R.drawable.ic_dock_phone to Color(0xCC282A2F),
-                                    R.drawable.ic_dock_messages to Color(0xCC282A2F),
-                                    R.drawable.ic_cc_camera to Color(0xCC282A2F),
-                                    R.drawable.ic_dock_gallery to Color(0xCC282A2F),
-                                ).forEach { (iconRes, bg) ->
+                                    Triple(R.drawable.ic_dock_phone, Color(0xFF26C958), Color.White),
+                                    Triple(R.drawable.ic_dock_messages, Color(0xFF3E7BFA), Color.White),
+                                    Triple(R.drawable.ic_cc_camera, Color(0xFFF2F4F8), Color(0xFF1F242D)),
+                                    Triple(R.drawable.ic_dock_gallery, Color(0xFF2E86F5), Color(0xFFFFD54F)),
+                                ).forEach { (iconRes, bgCol, tintCol) ->
                                     Box(
-                                        Modifier.size(56.dp).clip(SquircleShape(16.dp)).background(bg)
-                                            .then(if (config.glassEnabled() && config.glassIcons()) Modifier.border(1.dp, Color.White.copy(alpha = 0.35f), SquircleShape(16.dp)) else Modifier),
+                                        Modifier.size(50.dp).clip(SquircleShape(14.dp)).background(bgCol).then(iconBorderMod),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        LauncherGlyph(iconRes, 26.dp, Color.White)
+                                        LauncherGlyph(iconRes, 24.dp, tintCol)
                                     }
                                 }
                             }
@@ -713,55 +716,64 @@ private fun OshinLauncherPreviewCard(
                     }
                 }
 
+                // TAB 1: Folders & App Icons Showcase (2x2 Frosted Folder + 1x3 Pill Folder + Colorful App Icons)
                 1 -> {
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(6.dp))
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 6.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         val folderGlass = config.glassEnabled() && config.glassFolders() && !config.hideFolderBg()
-                        FastAgslGlassCard(
-                            glass = folderGlassCfg,
-                            enabled = folderGlass,
-                            shape = SquircleShape(folderRadius),
-                            cornerRadiusDp = folderRadius,
-                            fallbackColor = if (config.hideFolderBg()) Color.Transparent else Color(0x9926282E),
-                            modifier = Modifier.size(134.dp),
-                        ) {
-                            Column(
-                                Modifier.fillMaxSize().padding(13.dp),
-                                verticalArrangement = Arrangement.SpaceBetween,
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            FastAgslGlassCard(
+                                glass = folderGlassCfg,
+                                enabled = folderGlass,
+                                shape = SquircleShape(folderRadius),
+                                cornerRadiusDp = folderRadius,
+                                fallbackColor = if (config.hideFolderBg()) Color.Transparent else Color(0x88325470),
+                                modifier = Modifier.size(134.dp),
                             ) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Box(Modifier.size(48.dp).clip(SquircleShape(14.dp)).background(Color(0xA6232428)), contentAlignment = Alignment.Center) {
-                                        LauncherGlyph(R.drawable.ic_cc_wifi, 22.dp, Color.White)
+                                Column(
+                                    Modifier.fillMaxSize().padding(13.dp),
+                                    verticalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Box(Modifier.size(48.dp).clip(SquircleShape(14.dp)).background(Color.White).then(iconBorderMod), contentAlignment = Alignment.Center) {
+                                            LauncherGlyph(R.drawable.ic_dock_messages, 22.dp, Color(0xFFE53935))
+                                        }
+                                        Box(Modifier.size(48.dp).clip(SquircleShape(14.dp)).background(Color.White).then(iconBorderMod), contentAlignment = Alignment.Center) {
+                                            LauncherGlyph(R.drawable.ic_cc_wifi, 22.dp, Color(0xFF1E88E5))
+                                        }
                                     }
-                                    Box(Modifier.size(48.dp).clip(SquircleShape(14.dp)).background(Color(0xA6232428)), contentAlignment = Alignment.Center) {
-                                        LauncherGlyph(R.drawable.ic_cc_cellular, 22.dp, Color.White)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Box(Modifier.size(48.dp).clip(SquircleShape(14.dp)).background(Color.White).then(iconBorderMod), contentAlignment = Alignment.Center) {
+                                            LauncherGlyph(R.drawable.ic_cc_play, 20.dp, Color(0xFFFF0000))
+                                        }
+                                        Box(Modifier.size(48.dp).clip(SquircleShape(14.dp)).background(Color(0xFF29A9EB)).then(iconBorderMod), contentAlignment = Alignment.Center) {
+                                            LauncherGlyph(R.drawable.ic_cc_airplane, 22.dp, Color.White)
+                                        }
                                     }
                                 }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Box(Modifier.size(48.dp).clip(SquircleShape(14.dp)).background(Color(0xA6232428)), contentAlignment = Alignment.Center) {
-                                        LauncherGlyph(R.drawable.ic_cc_play, 20.dp, Color.White)
-                                    }
-                                    Box(Modifier.size(48.dp).clip(SquircleShape(14.dp)).background(Color(0xA6232428)), contentAlignment = Alignment.Center) {
-                                        LauncherGlyph(R.drawable.ic_cc_music_note, 22.dp, Color.White)
-                                    }
-                                }
+                            }
+                            if (!config.hideIconLabels()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text("Google", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
                             }
                         }
 
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                listOf(R.drawable.ic_cc_music_note to "Music", R.drawable.ic_dock_messages to "Chat").forEach { (iconRes, name) ->
+                                listOf(
+                                    Triple(R.drawable.ic_cc_music_note, Color.White to Color(0xFF141820), "M3Play"),
+                                    Triple(R.drawable.ic_cc_wifi, Color.White to Color(0xFF1A73E8), "Chrome"),
+                                ).forEach { (iconRes, cols, name) ->
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         Box(
-                                            Modifier.size(54.dp).clip(SquircleShape(16.dp)).background(Color(0xB825272C))
-                                                .then(if (config.glassEnabled() && config.glassIcons()) Modifier.border(1.2.dp, Color.White.copy(alpha = 0.55f), SquircleShape(16.dp)) else Modifier),
+                                            Modifier.size(54.dp).clip(SquircleShape(15.dp)).background(cols.first).then(iconBorderMod),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            LauncherGlyph(iconRes, 24.dp, Color.White)
+                                            LauncherGlyph(iconRes, 24.dp, cols.second)
                                         }
                                         if (!config.hideIconLabels()) {
                                             Spacer(Modifier.height(4.dp))
@@ -771,14 +783,16 @@ private fun OshinLauncherPreviewCard(
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                listOf(R.drawable.ic_cc_airplane to "Telegram", R.drawable.ic_cc_camera to "Camera").forEach { (iconRes, name) ->
+                                listOf(
+                                    Triple(R.drawable.ic_cc_airplane, Color(0xFF29A9EB) to Color.White, "Telegram"),
+                                    Triple(R.drawable.ic_dock_phone, Color(0xFF25D366) to Color.White, "WhatsApp"),
+                                ).forEach { (iconRes, cols, name) ->
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         Box(
-                                            Modifier.size(54.dp).clip(SquircleShape(16.dp)).background(Color(0xB825272C))
-                                                .then(if (config.glassEnabled() && config.glassIcons()) Modifier.border(1.2.dp, Color.White.copy(alpha = 0.55f), SquircleShape(16.dp)) else Modifier),
+                                            Modifier.size(54.dp).clip(SquircleShape(15.dp)).background(cols.first).then(iconBorderMod),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            LauncherGlyph(iconRes, 24.dp, Color.White)
+                                            LauncherGlyph(iconRes, 24.dp, cols.second)
                                         }
                                         if (!config.hideIconLabels()) {
                                             Spacer(Modifier.height(4.dp))
@@ -789,34 +803,58 @@ private fun OshinLauncherPreviewCard(
                             }
                         }
                     }
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(6.dp))
                 }
 
+                // TAB 2: Desktop Cards (City Clock + Custom Photos style from `1000204091.jpg`)
                 else -> {
-                    Spacer(Modifier.height(24.dp))
-                    val cardGlass = config.glassEnabled() && config.glassDesktopCards()
-                    FastAgslGlassCard(
-                        glass = glass,
-                        enabled = cardGlass,
-                        shape = SquircleShape(26.dp),
-                        cornerRadiusDp = 26.dp,
-                        rimOnly = !isCoui && glass.style() != PanelSettings.LiquidGlass.STYLE_EDGE_LIGHTING,
-                        fallbackColor = Color(0xCC24262B),
-                        modifier = Modifier.fillMaxWidth().height(132.dp).padding(horizontal = 6.dp),
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Row(
-                            Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                        val cardGlass = config.glassEnabled() && config.glassDesktopCards()
+                        FastAgslGlassCard(
+                            glass = glass,
+                            enabled = cardGlass,
+                            shape = SquircleShape(24.dp),
+                            cornerRadiusDp = 24.dp,
+                            fallbackColor = Color(0xE614161A),
+                            modifier = Modifier.weight(1f).height(148.dp),
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("24° Clear", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                                Text("COUI 17 Squircle · Contour Glow", color = Color.White.copy(alpha = 0.80f), fontSize = 12.sp)
+                            Box(Modifier.fillMaxSize().padding(14.dp), contentAlignment = Alignment.Center) {
+                                Text("12", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.TopCenter))
+                                Text("6", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.BottomCenter))
+                                Text("9", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.CenterStart))
+                                Text("3", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.CenterEnd))
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("Kolkata", color = Color.White.copy(alpha = 0.65f), fontSize = 9.5.sp)
+                                    Text("22:02", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
-                            LauncherGlyph(R.drawable.ic_cc_sun, 34.dp, Color(0xFFFFD84D))
+                        }
+
+                        FastAgslGlassCard(
+                            glass = glass,
+                            enabled = cardGlass,
+                            shape = SquircleShape(24.dp),
+                            cornerRadiusDp = 24.dp,
+                            fallbackColor = Color(0xCC242834),
+                            modifier = Modifier.weight(1f).height(148.dp),
+                        ) {
+                            Column(
+                                Modifier.fillMaxSize().padding(14.dp),
+                                verticalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                LauncherGlyph(R.drawable.ic_cc_sun, 28.dp, Color(0xFFFFD84D))
+                                Column {
+                                    Text("24° Clear", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                    Text("COUI 17 Glass", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp)
+                                }
+                            }
                         }
                     }
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(14.dp))
                 }
             }
         }

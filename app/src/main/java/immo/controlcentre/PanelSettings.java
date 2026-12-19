@@ -187,6 +187,9 @@ public final class PanelSettings {
                     glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
 
+        public LiquidGlass withStyle(int v) {
+            return copy(enabled, Math.max(0, Math.min(STYLE_COUNT - 1, v)), blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
+        }
         public LiquidGlass withEnabled(boolean v) {
             return copy(v, style, blurPercent, refractionPercent, highlightPercent, tintOpacityPercent, dispersion, tiltReactive, bottomButtons, bigMediaArt, keepWhiteActive, ccTilesEnabled, circularTiles, autoDarkenLightBg, darkenStrengthPercent, activeTintOpacityPercent, blackIconsAndFont, slidersGlass, secondaryPanels, notifCardsGlass, notifHighlight, notifGreyMaskRemovalPercent, headsUpGlass, iosNotifStyle, fluidCloudGlass, volumePanelGlass, volumePanelHighlight, edgeLighting, lowPerformanceMode, rimWidthPercent, saturationPercent, brightnessOffset, glassDimmingPercent, glassWarmth, glassContrast, highlightAngleDeg);
         }
@@ -367,25 +370,37 @@ public final class PanelSettings {
             boolean childBlur,
             int maxLayers,
             int veilPercent,
-            int blurAlphaPercent
+            int blurAlphaPercent,
+            int lockScreenStyle,
+            boolean clockContourGlow
     ) {
+        public static final int LOCK_STYLE_NORMAL = 0;
+        public static final int LOCK_STYLE_STACK = 1;
+        public static final int LOCK_STYLE_CAPSULE = 2;
+
         public NotifStack withEnabled(boolean v) {
-            return new NotifStack(v, collapseMorph, childBlur, maxLayers, veilPercent, blurAlphaPercent);
+            return new NotifStack(v, collapseMorph, childBlur, maxLayers, veilPercent, blurAlphaPercent, lockScreenStyle, clockContourGlow);
         }
         public NotifStack withCollapseMorph(boolean v) {
-            return new NotifStack(enabled, v, childBlur, maxLayers, veilPercent, blurAlphaPercent);
+            return new NotifStack(enabled, v, childBlur, maxLayers, veilPercent, blurAlphaPercent, lockScreenStyle, clockContourGlow);
         }
         public NotifStack withChildBlur(boolean v) {
-            return new NotifStack(enabled, collapseMorph, v, maxLayers, veilPercent, blurAlphaPercent);
+            return new NotifStack(enabled, collapseMorph, v, maxLayers, veilPercent, blurAlphaPercent, lockScreenStyle, clockContourGlow);
         }
         public NotifStack withMaxLayers(int v) {
-            return new NotifStack(enabled, collapseMorph, childBlur, Math.max(1, Math.min(3, v)), veilPercent, blurAlphaPercent);
+            return new NotifStack(enabled, collapseMorph, childBlur, Math.max(1, Math.min(3, v)), veilPercent, blurAlphaPercent, lockScreenStyle, clockContourGlow);
         }
         public NotifStack withVeilPercent(int v) {
-            return new NotifStack(enabled, collapseMorph, childBlur, maxLayers, Math.max(0, Math.min(200, v)), blurAlphaPercent);
+            return new NotifStack(enabled, collapseMorph, childBlur, maxLayers, Math.max(0, Math.min(200, v)), blurAlphaPercent, lockScreenStyle, clockContourGlow);
         }
         public NotifStack withBlurAlphaPercent(int v) {
-            return new NotifStack(enabled, collapseMorph, childBlur, maxLayers, veilPercent, Math.max(40, Math.min(100, v)));
+            return new NotifStack(enabled, collapseMorph, childBlur, maxLayers, veilPercent, Math.max(40, Math.min(100, v)), lockScreenStyle, clockContourGlow);
+        }
+        public NotifStack withLockScreenStyle(int v) {
+            return new NotifStack(enabled, collapseMorph, childBlur, maxLayers, veilPercent, blurAlphaPercent, Math.max(0, Math.min(2, v)), clockContourGlow);
+        }
+        public NotifStack withClockContourGlow(boolean v) {
+            return new NotifStack(enabled, collapseMorph, childBlur, maxLayers, veilPercent, blurAlphaPercent, lockScreenStyle, v);
         }
     }
 
@@ -393,7 +408,7 @@ public final class PanelSettings {
             LiquidGlass.STYLE_LIQUID, false, true, false, false);
     static final Extras DEFAULT_EXTRAS = new Extras(false, false, false, false, false, false);
     static final BackgroundBlur DEFAULT_BG_BLUR = new BackgroundBlur(false, 100, 100);
-    static final NotifStack DEFAULT_NOTIF_STACK = new NotifStack(false, true, true, 2, 100, 100);
+    static final NotifStack DEFAULT_NOTIF_STACK = new NotifStack(false, true, true, 2, 100, 100, NotifStack.LOCK_STYLE_NORMAL, false);
 
     private static volatile XposedService service;
     private static final Executor PUBLISHER = Executors.newSingleThreadExecutor();
@@ -422,13 +437,17 @@ public final class PanelSettings {
         String[] f = stored.substring(NOTIF_STACK_FORMAT.length()).split(",");
         if (f.length < 6) return DEFAULT_NOTIF_STACK;
         try {
+            int lsStyle = f.length >= 7 ? Math.max(0, Math.min(2, Integer.parseInt(f[6]))) : NotifStack.LOCK_STYLE_NORMAL;
+            boolean clockGlow = f.length >= 8 && "1".equals(f[7]);
             return new NotifStack(
                     "1".equals(f[0]),
                     "1".equals(f[1]),
                     "1".equals(f[2]),
                     Math.max(1, Math.min(3, Integer.parseInt(f[3]))),
                     Math.max(0, Math.min(200, Integer.parseInt(f[4]))),
-                    Math.max(40, Math.min(100, Integer.parseInt(f[5]))));
+                    Math.max(40, Math.min(100, Integer.parseInt(f[5]))),
+                    lsStyle,
+                    clockGlow);
         } catch (NumberFormatException ignored) {
             return DEFAULT_NOTIF_STACK;
         }
@@ -441,7 +460,9 @@ public final class PanelSettings {
                 + (s.childBlur() ? "1" : "0") + ','
                 + s.maxLayers() + ','
                 + s.veilPercent() + ','
-                + s.blurAlphaPercent();
+                + s.blurAlphaPercent() + ','
+                + s.lockScreenStyle() + ','
+                + (s.clockContourGlow() ? "1" : "0");
     }
 
     public static boolean setNotifStack(Context context, NotifStack value) {

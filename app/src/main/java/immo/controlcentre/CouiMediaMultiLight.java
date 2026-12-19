@@ -218,6 +218,7 @@ final class CouiMediaMultiLight {
             + "    float shape = smoothstep(1.0, -1.0, d);\n"
             + "    if (shape < 0.001) return half4(0.0);\n"
             + "\n"
+            + "    // Authentic ColorOS 17 Media Card: clean translucent glass interior, ONLY subtle album-art contour glow!\n"
             + "    float4 color = float4(0.0);\n"
             + "    if (u_shadow > 0.5) color = blendShadowColor(rectData, color, d, fragCoord);\n"
             + "    if (u_circle > 0.5) color = blendCircle(rectData, color);\n"
@@ -228,7 +229,7 @@ final class CouiMediaMultiLight {
     private RuntimeShader shader;
     private boolean failed;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    { paint.setBlendMode(BlendMode.SCREEN); }
+    { paint.setBlendMode(BlendMode.SRC_OVER); }
     private final long startMs = SystemClock.uptimeMillis();
     private Drawable lastArtRef;
     private boolean hasRealArt;
@@ -292,12 +293,12 @@ final class CouiMediaMultiLight {
         float t2r = Color.red(secondaryAccent) / 255f;
         float t2g = Color.green(secondaryAccent) / 255f;
         float t2b = Color.blue(secondaryAccent) / 255f;
-        smoothR += (tr - smoothR) * 0.14f;
-        smoothG += (tg - smoothG) * 0.14f;
-        smoothB += (tb - smoothB) * 0.14f;
-        smooth2R += (t2r - smooth2R) * 0.14f;
-        smooth2G += (t2g - smooth2G) * 0.14f;
-        smooth2B += (t2b - smooth2B) * 0.14f;
+        smoothR += (tr - smoothR) * 0.32f;
+        smoothG += (tg - smoothG) * 0.32f;
+        smoothB += (tb - smoothB) * 0.32f;
+        smooth2R += (t2r - smooth2R) * 0.32f;
+        smooth2G += (t2g - smooth2G) * 0.32f;
+        smooth2B += (t2b - smooth2B) * 0.32f;
 
         float density = host != null ? host.getResources().getDisplayMetrics().density : 3f;
         float r = Math.max(2f, Math.min(cornerRadius, Math.min(w, h) * 0.5f));
@@ -318,30 +319,32 @@ final class CouiMediaMultiLight {
         commonArr[10] = 2.0f;
         commonArr[11] = 1.0f;
 
-        shadowArr[0] = dark ? 0.12f : 0.08f;
-        shadowArr[1] = dark ? 0.07f : 0.05f;
+        shadowArr[0] = dark ? 0.14f : 0.12f;
+        shadowArr[1] = dark ? 0.06f : 0.04f;
         shadowArr[2] = smoothR;
         shadowArr[3] = smoothG;
         shadowArr[4] = smoothB;
-        shadowArr[5] = 36f * density;
-        shadowArr[6] = -w * 0.18f;
-        shadowArr[7] = -h * 0.12f;
-        shadowArr[8] = 0.96f;
-        shadowArr[9] = 0.96f;
-        shadowArr[10] = 0.55f;
+        shadowArr[5] = 56f * density;
+        shadowArr[6] = -w * 0.12f;
+        shadowArr[7] = -h * 0.08f;
+        shadowArr[8] = 1.08f;
+        shadowArr[9] = 1.08f;
+        shadowArr[10] = 0.32f;
         shadowArr[11] = smooth2R;
         shadowArr[12] = smooth2G;
         shadowArr[13] = smooth2B;
-        shadowArr[14] = 20f * density;
-        shadowArr[15] = 0.65f;
+        shadowArr[14] = 32f * density;
+        shadowArr[15] = 0.42f;
 
-        float edgeA = cfg.edgeLighting() ? ((dark ? 0.56f : 0.44f) * (0.38f + 0.68f * hiNorm)) : 0f;
-        edgeArr[0] = Math.min(1f, smoothR * 0.55f + 0.45f);
-        edgeArr[1] = Math.min(1f, smoothG * 0.55f + 0.45f);
-        edgeArr[2] = Math.min(1f, smoothB * 0.55f + 0.45f);
-        edgeArr[3] = Math.min(1f, smooth2R * 0.45f + 0.55f);
-        edgeArr[4] = Math.min(1f, smooth2G * 0.45f + 0.55f);
-        edgeArr[5] = Math.min(1f, smooth2B * 0.45f + 0.55f);
+        float edgeA = cfg.edgeLighting() ? ((dark ? 0.80f : 0.76f) * (0.48f + 0.58f * hiNorm)) : 0f;
+        // Rich pure album-art hues along the rim (no pale white washout in Light Mode!)
+        float lift = dark ? 0.16f : 0.04f;
+        edgeArr[0] = Math.min(1f, smoothR * (1f - lift) + lift);
+        edgeArr[1] = Math.min(1f, smoothG * (1f - lift) + lift);
+        edgeArr[2] = Math.min(1f, smoothB * (1f - lift) + lift);
+        edgeArr[3] = Math.min(1f, smooth2R * (1f - lift) + lift);
+        edgeArr[4] = Math.min(1f, smooth2G * (1f - lift) + lift);
+        edgeArr[5] = Math.min(1f, smooth2B * (1f - lift) + lift);
         edgeArr[6] = 1.2f;
         edgeArr[7] = Math.max(2.6f, rimWidth * 1.45f);
         edgeArr[8] = 1.2f;
@@ -360,8 +363,8 @@ final class CouiMediaMultiLight {
         circleArr[0] = -w * 0.24f;
         circleArr[1] = -h * 0.08f;
         circleArr[2] = cfg.lowPerformanceMode() ? 0f : 0.045f;
-        circleArr[3] = Math.max(110f, Math.min(w, h) * 0.92f);
-        circleArr[4] = dark ? 0.17f : 0.12f;
+        circleArr[3] = Math.max(140f, Math.max(w, h) * 0.85f);
+        circleArr[4] = dark ? 0.14f : 0.12f;
         circleArr[5] = smoothR;
         circleArr[6] = smoothG;
         circleArr[7] = smoothB;

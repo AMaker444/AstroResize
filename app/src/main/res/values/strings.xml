@@ -279,8 +279,8 @@
     <string name="oshin_notif_ios_style">iOS Notification Style</string>
     <string name="oshin_notif_ios_style_help">Use rounder iOS-inspired notification card corners and cleaner glass spacing</string>
     <string name="oshin_bg_sync_help">Synced identically across BOTH Control Centre and Notification Panel</string>
-    <string name="oshin_fluid_cloud_glass">Fluid Cloud Liquid Glass</string>
-    <string name="oshin_fluid_cloud_glass_help">Apply refractive Liquid Glass rim and sheen to Live Alert / Fluid Cloud capsules</string>
+    <string name="oshin_fluid_cloud_glass">Live Alert card contour glow</string>
+    <string name="oshin_fluid_cloud_glass_help">Apply ColorOS 17 luminous contour glow to expanded Live Alert cards (Timer, Music, Hotspot)</string>
     <string name="oshin_volume_glass">Volume Panel Glass Effect</string>
     <string name="oshin_volume_glass_help">Apply Liquid Glass to the side volume slider panel triggered by volume keys</string>
     <string name="oshin_volume_highlight">Volume Panel Highlight</string>
@@ -482,4 +482,23 @@ Open-source references:
     <!-- V14.6 Native Wallpapers & Style Draggable Lock Screen Clock -->
     <string name="lock_clock_editor_title">Lock screen clock resize</string>
     <string name="lock_clock_editor_summary">Drag bottom-right corner handle in Wallpapers &amp; Style</string>
+    <!-- V15.6 ColorOS 17 Lock Screen Notification Styles -->
+    <string name="lock_notif_style_group">Lock screen notifications</string>
+    <string name="lock_notif_style_title">Notification style</string>
+    <string name="lock_notif_style_summary">Choose how notifications appear and animate on your lock screen (ColorOS 17 style)</string>
+    <string name="lock_notif_style_normal">Normal</string>
+    <string name="lock_notif_style_stack">Stack</string>
+    <string name="lock_notif_style_capsule">Capsule</string>
+    <string name="lock_notif_style_normal_hint">Standard list layout — notifications appear directly below the lock screen clock.</string>
+    <string name="lock_notif_style_stack_hint">3D layered card deck on the lower lock screen — tap or swipe up to fan out with spring physics.</string>
+    <string name="lock_notif_style_capsule_hint">Liquid Glass icon + count capsule pill — keeps tall clock &amp; wallpaper clean; tap to morph cards out.</string>
+    <!-- V16.0 Dedicated Lock Screen Module & Live Alert Card Contour Glow -->
+    <string name="lock_screen_module_title">Lock screen</string>
+    <string name="lock_screen_module_summary">Resizable clock, contour glow, notification styles &amp; widgets</string>
+    <string name="lock_clock_section_title">Lock screen clock</string>
+    <string name="lock_clock_contour_glow_title">Clock contour glow</string>
+    <string name="lock_clock_contour_glow_summary">ColorOS 17 translucent glass digits with luminous contour glow</string>
+    <string name="lock_clock_glow_badge">Glow</string>
+    <string name="lock_widgets_active_summary">%1$d active lock screen widgets</string>
+    <string name="lock_widgets_empty_summary">Add ColorOS style widgets to your lock screen</string>
 </resources>

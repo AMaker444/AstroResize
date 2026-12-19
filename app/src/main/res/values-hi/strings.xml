@@ -278,8 +278,8 @@
     <string name="oshin_notif_ios_style">iOS नोटिफ़िकेशन स्टाइल</string>
     <string name="oshin_notif_ios_style_help">iOS जैसे गोल कोने और क्लीन ग्लास कार्ड स्टाइल लागू करें</string>
     <string name="oshin_bg_sync_help">कंट्रोल सेंटर और नोटिफ़िकेशन पैनल दोनों पर एक समान लागू होगा</string>
-    <string name="oshin_fluid_cloud_glass">फ़्लूइड क्लाउड लिक्विड ग्लास</string>
-    <string name="oshin_fluid_cloud_glass_help">Live Alert / Fluid Cloud पिल पर लिक्विड ग्लास रिम और शीन लगाएं</string>
+    <string name="oshin_fluid_cloud_glass">लाइव अलर्ट कार्ड कंटूर ग्लो</string>
+    <string name="oshin_fluid_cloud_glass_help">लाइव अलर्ट कार्ड (टाइमर, म्यूज़िक, हॉटस्पॉट) पर ColorOS 17 कंटूर ग्लो लागू करें</string>
     <string name="oshin_volume_glass">वॉल्यूम पैनल ग्लास इफ़ेक्ट</string>
     <string name="oshin_volume_glass_help">वॉल्यूम बटन दबाने पर खुलने वाले साइड पैनल पर लिक्विड ग्लास लगाएं</string>
     <string name="oshin_volume_highlight">वॉल्यूम पैनल हाईलाइट</string>
@@ -481,4 +481,23 @@
     <!-- V14.6 Native Wallpapers & Style Draggable Lock Screen Clock -->
     <string name="lock_clock_editor_title">लॉक स्क्रीन क्लॉक रीसाइज़</string>
     <string name="lock_clock_editor_summary">Wallpapers &amp; Style में नीचे-दाएँ हैंडल से क्लॉक का साइज़ बदलें</string>
+    <!-- V15.6 ColorOS 17 Lock Screen Notification Styles -->
+    <string name="lock_notif_style_group">लॉक स्क्रीन नोटिफिकेशन</string>
+    <string name="lock_notif_style_title">नोटिफिकेशन स्टाइल</string>
+    <string name="lock_notif_style_summary">चुनें कि लॉक स्क्रीन पर नोटिफिकेशन कैसे दिखें और एनिमेट हों (ColorOS 17 स्टाइल)</string>
+    <string name="lock_notif_style_normal">Normal</string>
+    <string name="lock_notif_style_stack">Stack</string>
+    <string name="lock_notif_style_capsule">Capsule</string>
+    <string name="lock_notif_style_normal_hint">सामान्य लिस्ट लेआउट — नोटिफिकेशन सीधे लॉक स्क्रीन क्लॉक के नीचे दिखते हैं।</string>
+    <string name="lock_notif_style_stack_hint">नीचे 3D लेयर्ड कार्ड स्टैक — स्प्रिंग एनिमेशन के साथ खोलने के लिए टैप या ऊपर स्वाइप करें।</string>
+    <string name="lock_notif_style_capsule_hint">लिक्विड ग्लास आइकन + काउंट कैप्सूल — लंबा क्लॉक और वॉलपेपर साफ रहता है; कार्ड खोलने के लिए टैप करें।</string>
+    <!-- V16.0 Dedicated Lock Screen Module & Live Alert Card Contour Glow -->
+    <string name="lock_screen_module_title">लॉक स्क्रीन</string>
+    <string name="lock_screen_module_summary">रीसाइज़ेबल क्लॉक, कंटूर ग्लो, नोटिफिकेशन स्टाइल और विजेट्स</string>
+    <string name="lock_clock_section_title">लॉक स्क्रीन क्लॉक</string>
+    <string name="lock_clock_contour_glow_title">क्लॉक कंटूर ग्लो</string>
+    <string name="lock_clock_contour_glow_summary">ColorOS 17 जैसा ट्रांसलूसेंट ग्लास और चमकदार कंटूर ग्लो</string>
+    <string name="lock_clock_glow_badge">Glow</string>
+    <string name="lock_widgets_active_summary">%1$d एक्टिव लॉक स्क्रीन विजेट्स</string>
+    <string name="lock_widgets_empty_summary">लॉक स्क्रीन पर ColorOS स्टाइल विजेट्स जोड़ें</string>
 </resources>

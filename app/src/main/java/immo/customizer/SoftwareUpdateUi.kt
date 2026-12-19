@@ -466,12 +466,15 @@ internal fun SoftwareUpdatePageContent(
                 colors = ButtonDefaults.textButtonColorsPrimary(),
                 modifier = Modifier.fillMaxWidth(),
             )
-            TextButton(
-                text = stringResource(R.string.update_open_github),
-                onClick = { onOpenReleaseUrl(activeRelease.htmlUrl) },
-                colors = ButtonDefaults.textButtonColors(),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (readyApk == null && !isDownloading && activeRelease.apkDownloadUrl != null) {
+                TextButton(
+                    text = stringResource(R.string.update_check_now),
+                    onClick = onCheckUpdates,
+                    enabled = !checking,
+                    colors = ButtonDefaults.textButtonColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         } else {
             TextButton(
                 text = if (checking) {

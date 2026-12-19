@@ -36,6 +36,7 @@ public final class ControlCentreModule extends XposedModule {
     private SystemUiGlassHooker sysUiGlass;
     private NotificationGroupStackHooker notifStack;
     private NativeLockClockResizeHooker lockClockResize;
+    private LockScreenNotificationStyleHooker lockNotifStyle;
     private LauncherModule launcher;
     private volatile boolean systemUiBootstrapped;
     private volatile boolean launcherBootstrapped;
@@ -152,6 +153,7 @@ public final class ControlCentreModule extends XposedModule {
             sysUiGlass = SystemUiGlassHooker.install(this, loader);
             notifStack = NotificationGroupStackHooker.install(this, loader);
             lockClockResize = NativeLockClockResizeHooker.install(this, loader, false);
+            lockNotifStyle = LockScreenNotificationStyleHooker.install(this, loader);
             widgets.install(this, process);
         } catch (Throwable t) {
             log(Log.WARN, TAG, "Fallback SystemUI init error: " + t);
@@ -188,6 +190,11 @@ public final class ControlCentreModule extends XposedModule {
             lockClockResize = NativeLockClockResizeHooker.install(this, loader, false);
         } catch (Throwable t) {
             log(Log.WARN, TAG, "NativeLockClockResizeHooker activate error: " + t);
+        }
+        try {
+            lockNotifStyle = LockScreenNotificationStyleHooker.install(this, loader);
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "LockScreenNotificationStyleHooker activate error: " + t);
         }
         try {
             widgets.install(this, process);
@@ -285,6 +292,10 @@ public final class ControlCentreModule extends XposedModule {
                 if (lockClockResize != null) {
                     lockClockResize.close();
                     lockClockResize = null;
+                }
+                if (lockNotifStyle != null) {
+                    lockNotifStyle.close();
+                    lockNotifStyle = null;
                 }
                 if (bootTriggerHook != null) { try { bootTriggerHook.unhook(); } catch (Throwable ignored) {} bootTriggerHook = null; }
                 if (launcher != null) {

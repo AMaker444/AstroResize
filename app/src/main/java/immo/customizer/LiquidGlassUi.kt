@@ -1156,73 +1156,175 @@ private fun OshinNotificationPreviewCard(
     val cardCorner = if (glass.iosNotifStyle()) 24.dp else 20.dp
     val scrimOverlay = if (bgBlur.enabled()) (0.30f * (bgBlur.scrimOpacityPercent() / 100f)).coerceIn(0f, 0.65f) else 0.28f
     val ccBgBlurDp = if (bgBlur.enabled()) (18f * (bgBlur.blurPercent() / 100f)).coerceIn(0f, 28f).dp else 18.dp
+    val lsStyle = PanelSettings.NotifStack.LOCK_STYLE_NORMAL
     val stackOn = notifStack.enabled()
     val stackLayers = if (stackOn) notifStack.maxLayers().coerceIn(1, 3) else 0
 
     Box(Modifier.fillMaxWidth().height(234.dp).clip(SquircleShape(26.dp))) {
         PreviewRealWallpaper(resId = R.drawable.ios_control_center_bg, blurDp = ccBgBlurDp, scrimAlpha = scrimOverlay)
 
-        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.fillMaxWidth().height(if (stackOn) 114.dp else 72.dp)) {
-                for (k in stackLayers downTo 1) {
-                    val hPad = (k * 13).dp
-                    val topOff = (k * 10).dp
-                    val layerCorner = (cardCorner.value - k * 1.5f).coerceAtLeast(13f).dp
-                    FastAgslGlassCard(
-                        glass = glass,
-                        enabled = cardGlassOn,
-                        shape = RoundedCornerShape(layerCorner),
-                        cornerRadiusDp = layerCorner,
-                        allowHighlight = glass.notifHighlight(),
-                        isNotifCard = true,
-                        alphaMul = (0.86f - k * 0.14f).coerceIn(0.35f, 0.90f),
-                        fallbackColor = Color(0xFF2B303C).copy(alpha = (0.76f - k * 0.10f).coerceIn(0.40f, 0.85f)),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = hPad).padding(top = topOff).height(68.dp),
-                    ) {}
-                }
-
-                FastAgslGlassCard(
-                    glass = glass,
-                    enabled = cardGlassOn,
-                    shape = RoundedCornerShape(cardCorner),
-                    cornerRadiusDp = cardCorner,
-                    allowHighlight = glass.notifHighlight(),
-                    isNotifCard = true,
-                    fallbackColor = Color(0xCC242934),
-                    modifier = Modifier.fillMaxWidth().height(70.dp),
-                ) {
-                    Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF24A0ED)), contentAlignment = Alignment.Center) {
-                            PreviewGlyph(R.drawable.ic_cc_airplane, 19.dp, Color.White)
+        AnimatedContent(
+            targetState = lsStyle,
+            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(130)) },
+            label = "lockNotifStylePreview",
+        ) { mode ->
+            when (mode) {
+                PanelSettings.NotifStack.LOCK_STYLE_CAPSULE -> {
+                    Column(
+                        Modifier.fillMaxSize().padding(18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Thu, 17 Dec", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            Text("01:12", color = Color.White, fontSize = 54.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp)
                         }
-                        Column(Modifier.weight(1f)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Telegram", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                Text(if (stackOn) "${stackLayers + 1} · Now" else "Now", color = Color.White.copy(alpha = 0.70f), fontSize = 11.sp)
+                        FastAgslGlassCard(
+                            glass = glass,
+                            enabled = true,
+                            shape = RoundedCornerShape(999.dp),
+                            cornerRadiusDp = 22.dp,
+                            allowHighlight = true,
+                            isNotifCard = false,
+                            fallbackColor = Color(0xCC222834),
+                            modifier = Modifier.height(42.dp),
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
+                                    Box(Modifier.size(22.dp).clip(CircleShape).background(Color(0xFF24A0ED)), contentAlignment = Alignment.Center) {
+                                        PreviewGlyph(R.drawable.ic_cc_airplane, 11.dp, Color.White)
+                                    }
+                                    Box(Modifier.size(22.dp).clip(CircleShape).background(Color(0xFF25D366)), contentAlignment = Alignment.Center) {
+                                        PreviewGlyph(R.drawable.ic_cc_bell, 11.dp, Color.White)
+                                    }
+                                    Box(Modifier.size(22.dp).clip(CircleShape).background(Color(0xFF6C63FF)), contentAlignment = Alignment.Center) {
+                                        PreviewGlyph(R.drawable.ic_dashboard_settings, 11.dp, Color.White)
+                                    }
+                                }
+                                Text("3 notifications", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
-                            Text("COUI 17 & LiquidGlass active!", color = Color.White.copy(alpha = 0.84f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
-            }
-
-            FastAgslGlassCard(
-                glass = glass,
-                enabled = cardGlassOn,
-                shape = RoundedCornerShape(cardCorner),
-                cornerRadiusDp = cardCorner,
-                allowHighlight = glass.notifHighlight(),
-                isNotifCard = true,
-                fallbackColor = Color(0xCC242934),
-                modifier = Modifier.fillMaxWidth().height(68.dp),
-            ) {
-                Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.size(38.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
-                        PreviewGlyph(R.drawable.ic_dashboard_settings, 19.dp, Color.White)
+                PanelSettings.NotifStack.LOCK_STYLE_STACK -> {
+                    Column(
+                        Modifier.fillMaxSize().padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Thu, 17 Dec", color = Color.White.copy(alpha = 0.82f), fontSize = 11.sp)
+                            Text("01:12", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Box(Modifier.fillMaxWidth().height(98.dp)) {
+                            for (k in 2 downTo 1) {
+                                FastAgslGlassCard(
+                                    glass = glass,
+                                    enabled = cardGlassOn,
+                                    shape = RoundedCornerShape((cardCorner.value - k * 2f).dp),
+                                    cornerRadiusDp = (cardCorner.value - k * 2f).dp,
+                                    allowHighlight = glass.notifHighlight(),
+                                    isNotifCard = true,
+                                    alphaMul = if (k == 2) 0.58f else 0.82f,
+                                    fallbackColor = Color(0xFF2B303C).copy(alpha = if (k == 2) 0.52f else 0.74f),
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = (k * 12).dp).padding(top = (k * 11).dp).height(66.dp),
+                                ) {}
+                            }
+                            FastAgslGlassCard(
+                                glass = glass,
+                                enabled = cardGlassOn,
+                                shape = RoundedCornerShape(cardCorner),
+                                cornerRadiusDp = cardCorner,
+                                allowHighlight = glass.notifHighlight(),
+                                isNotifCard = true,
+                                fallbackColor = Color(0xCC242934),
+                                modifier = Modifier.fillMaxWidth().height(68.dp),
+                            ) {
+                                Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Box(Modifier.size(36.dp).clip(CircleShape).background(Color(0xFF24A0ED)), contentAlignment = Alignment.Center) {
+                                        PreviewGlyph(R.drawable.ic_cc_airplane, 18.dp, Color.White)
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text("Telegram", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                            Text("3 stacked · Now", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp)
+                                        }
+                                        Text("Tap or swipe up to fan out cards", color = Color.White.copy(alpha = 0.84f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
                     }
-                    Column(Modifier.weight(1f)) {
-                        Text("System UI · 2m", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Clean zero-lag card with crisp edge bloom", color = Color.White.copy(alpha = 0.80f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                else -> {
+                    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.fillMaxWidth().height(if (stackOn) 114.dp else 72.dp)) {
+                            for (k in stackLayers downTo 1) {
+                                val hPad = (k * 13).dp
+                                val topOff = (k * 10).dp
+                                val layerCorner = (cardCorner.value - k * 1.5f).coerceAtLeast(13f).dp
+                                FastAgslGlassCard(
+                                    glass = glass,
+                                    enabled = cardGlassOn,
+                                    shape = RoundedCornerShape(layerCorner),
+                                    cornerRadiusDp = layerCorner,
+                                    allowHighlight = glass.notifHighlight(),
+                                    isNotifCard = true,
+                                    alphaMul = (0.86f - k * 0.14f).coerceIn(0.35f, 0.90f),
+                                    fallbackColor = Color(0xFF2B303C).copy(alpha = (0.76f - k * 0.10f).coerceIn(0.40f, 0.85f)),
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = hPad).padding(top = topOff).height(68.dp),
+                                ) {}
+                            }
+
+                            FastAgslGlassCard(
+                                glass = glass,
+                                enabled = cardGlassOn,
+                                shape = RoundedCornerShape(cardCorner),
+                                cornerRadiusDp = cardCorner,
+                                allowHighlight = glass.notifHighlight(),
+                                isNotifCard = true,
+                                fallbackColor = Color(0xCC242934),
+                                modifier = Modifier.fillMaxWidth().height(70.dp),
+                            ) {
+                                Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Box(Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF24A0ED)), contentAlignment = Alignment.Center) {
+                                        PreviewGlyph(R.drawable.ic_cc_airplane, 19.dp, Color.White)
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text("Telegram", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(if (stackOn) "${stackLayers + 1} · Now" else "Now", color = Color.White.copy(alpha = 0.70f), fontSize = 11.sp)
+                                        }
+                                        Text("COUI 17 & LiquidGlass active!", color = Color.White.copy(alpha = 0.84f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+
+                        FastAgslGlassCard(
+                            glass = glass,
+                            enabled = cardGlassOn,
+                            shape = RoundedCornerShape(cardCorner),
+                            cornerRadiusDp = cardCorner,
+                            allowHighlight = glass.notifHighlight(),
+                            isNotifCard = true,
+                            fallbackColor = Color(0xCC242934),
+                            modifier = Modifier.fillMaxWidth().height(68.dp),
+                        ) {
+                            Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Box(Modifier.size(38.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
+                                    PreviewGlyph(R.drawable.ic_dashboard_settings, 19.dp, Color.White)
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text("System UI · 2m", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Clean zero-lag card with crisp edge bloom", color = Color.White.copy(alpha = 0.80f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1393,5 +1495,328 @@ internal fun FastAgslGlassCard(
 
     Box(surfaceMod) {
         content()
+    }
+}
+
+
+// =============================================================================
+// PAGE 4: DEDICATED LOCK SCREEN CUSTOMIZATION (ColorOS 17 Clock, Notifications & Widgets)
+// =============================================================================
+@Composable
+internal fun LockScreenCustomizationContent(
+    colors: SettingsColors,
+    glass: PanelSettings.LiquidGlass,
+    bgBlur: PanelSettings.BackgroundBlur,
+    notifStack: PanelSettings.NotifStack,
+    widgetCount: Int,
+    onNotifStackImmediate: (PanelSettings.NotifStack) -> Unit,
+    onOpenWallpapersClockEditor: () -> Unit,
+    onOpenLockWidgets: () -> Unit,
+) {
+    LockScreenLivePreviewCard(glass = glass, bgBlur = bgBlur, notifStack = notifStack)
+
+    // 1. Lock Screen Clock Section
+    SettingsGroup(colors, stringResource(R.string.lock_clock_section_title)) {
+        SettingsRow(
+            colors = colors,
+            title = stringResource(R.string.lock_clock_editor_title),
+            summary = stringResource(R.string.lock_clock_editor_summary),
+            onClick = onOpenWallpapersClockEditor,
+        )
+        SettingsDivider(colors)
+        SettingsToggle(
+            title = stringResource(R.string.lock_clock_contour_glow_title),
+            summary = stringResource(R.string.lock_clock_contour_glow_summary),
+            checked = notifStack.clockContourGlow(),
+        ) { onNotifStackImmediate(notifStack.withClockContourGlow(it)) }
+    }
+
+    // 2. Lock Screen Notifications Section (ColorOS 17 Normal / Stack / Capsule)
+    SettingsGroup(colors, stringResource(R.string.lock_notif_style_group)) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.lock_notif_style_title),
+                color = colors.primary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = stringResource(R.string.lock_notif_style_summary),
+                color = colors.secondary,
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
+            )
+            SegmentButton(
+                items = listOf(
+                    stringResource(R.string.lock_notif_style_normal),
+                    stringResource(R.string.lock_notif_style_stack),
+                    stringResource(R.string.lock_notif_style_capsule),
+                ),
+                selectedIndex = notifStack.lockScreenStyle().coerceIn(0, 2),
+                onSelectedIndexChange = { idx ->
+                    onNotifStackImmediate(notifStack.withLockScreenStyle(idx))
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = when (notifStack.lockScreenStyle()) {
+                    PanelSettings.NotifStack.LOCK_STYLE_STACK -> stringResource(R.string.lock_notif_style_stack_hint)
+                    PanelSettings.NotifStack.LOCK_STYLE_CAPSULE -> stringResource(R.string.lock_notif_style_capsule_hint)
+                    else -> stringResource(R.string.lock_notif_style_normal_hint)
+                },
+                color = colors.accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+    }
+
+    // 3. Lock Screen Widgets Section
+    SettingsGroup(colors, stringResource(R.string.lock_screen_widgets)) {
+        SettingsRow(
+            colors = colors,
+            title = stringResource(R.string.lock_screen_widgets),
+            summary = if (widgetCount > 0) {
+                stringResource(R.string.lock_widgets_active_summary, widgetCount)
+            } else {
+                stringResource(R.string.lock_widgets_empty_summary)
+            },
+            onClick = onOpenLockWidgets,
+        )
+    }
+}
+
+@Composable
+private fun LockScreenLivePreviewCard(
+    glass: PanelSettings.LiquidGlass,
+    bgBlur: PanelSettings.BackgroundBlur,
+    notifStack: PanelSettings.NotifStack,
+) {
+    val lsStyle = notifStack.lockScreenStyle()
+    val glowOn = notifStack.clockContourGlow()
+    val cardGlassOn = glass.enabled() && glass.notifCardsGlass()
+    val cardCorner = if (glass.iosNotifStyle()) 22.dp else 18.dp
+    val couiGlass = glass.withStyle(PanelSettings.LiquidGlass.STYLE_COUI_GLASS)
+
+    Box(Modifier.fillMaxWidth().height(286.dp).clip(SquircleShape(26.dp))) {
+        PreviewRealWallpaper(resId = R.drawable.ios_wallpaper, blurDp = 0.dp, scrimAlpha = 0.14f)
+
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            // Top Authentic ColorOS 17 Side Tall Clock (21 with OnePlus Red '1' + 52) & Top-Right Date!
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy((-14).dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "2",
+                            color = if (glowOn) Color(0xDCE8F6FF) else Color.White,
+                            fontSize = if (lsStyle == PanelSettings.NotifStack.LOCK_STYLE_CAPSULE) 50.sp else 40.sp,
+                            fontWeight = FontWeight.Light,
+                        )
+                        Text(
+                            text = "1",
+                            color = Color(0xFFE53935),
+                            fontSize = if (lsStyle == PanelSettings.NotifStack.LOCK_STYLE_CAPSULE) 50.sp else 40.sp,
+                            fontWeight = FontWeight.Light,
+                        )
+                    }
+                    Text(
+                        text = "52",
+                        color = if (glowOn) Color(0xDCE8F6FF) else Color.White,
+                        fontSize = if (lsStyle == PanelSettings.NotifStack.LOCK_STYLE_CAPSULE) 50.sp else 40.sp,
+                        fontWeight = FontWeight.Light,
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(top = 6.dp)) {
+                    Text("Fri, 18 Dec", color = Color.White.copy(alpha = 0.92f), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    if (glowOn) {
+                        Spacer(Modifier.height(4.dp))
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color.White.copy(alpha = 0.18f))
+                                .border(0.8.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                        ) {
+                            Text("Edge Glow", color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+            }
+
+            AnimatedContent(
+                targetState = lsStyle,
+                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(130)) },
+                label = "lockScreenPreviewMode",
+            ) { mode ->
+                when (mode) {
+                    PanelSettings.NotifStack.LOCK_STYLE_CAPSULE -> {
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                FastAgslGlassCard(
+                                    glass = couiGlass,
+                                    enabled = true,
+                                    shape = CircleShape,
+                                    cornerRadiusDp = 21.dp,
+                                    allowHighlight = true,
+                                    fallbackColor = Color(0x70202838),
+                                    modifier = Modifier.size(40.dp),
+                                ) {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        PreviewGlyph(R.drawable.ic_cc_flashlight, 17.dp, Color.White)
+                                    }
+                                }
+                                FastAgslGlassCard(
+                                    glass = couiGlass,
+                                    enabled = true,
+                                    shape = RoundedCornerShape(999.dp),
+                                    cornerRadiusDp = 21.dp,
+                                    allowHighlight = true,
+                                    fallbackColor = Color(0x881E2838),
+                                    modifier = Modifier.width(164.dp).height(42.dp),
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxSize().padding(horizontal = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Box(Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF1F2430)), contentAlignment = Alignment.Center) {
+                                            PreviewGlyph(R.drawable.ic_cc_music_note, 15.dp, Color(0xFF7FD4FF))
+                                        }
+                                        Column(Modifier.weight(1f).padding(horizontal = 7.dp)) {
+                                            Text("MONTAG...", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("Ravenzyss", color = Color.White.copy(alpha = 0.78f), fontSize = 9.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        Box(
+                                            Modifier.size(28.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.24f))
+                                                .border(0.8.dp, Color.White.copy(alpha = 0.45f), CircleShape),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            PreviewGlyph(R.drawable.ic_cc_play, 13.dp, Color.White)
+                                        }
+                                    }
+                                }
+                                FastAgslGlassCard(
+                                    glass = couiGlass,
+                                    enabled = true,
+                                    shape = CircleShape,
+                                    cornerRadiusDp = 21.dp,
+                                    allowHighlight = true,
+                                    fallbackColor = Color(0x70202838),
+                                    modifier = Modifier.size(40.dp),
+                                ) {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        PreviewGlyph(R.drawable.ic_cc_camera, 17.dp, Color.White)
+                                    }
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Box(Modifier.size(4.dp).clip(CircleShape).background(Color.White))
+                                Box(Modifier.size(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.40f)))
+                            }
+                        }
+                    }
+                    PanelSettings.NotifStack.LOCK_STYLE_STACK -> {
+                        Box(Modifier.fillMaxWidth().height(90.dp)) {
+                            for (k in 2 downTo 1) {
+                                FastAgslGlassCard(
+                                    glass = couiGlass,
+                                    enabled = cardGlassOn,
+                                    shape = RoundedCornerShape((cardCorner.value - k * 2f).dp),
+                                    cornerRadiusDp = (cardCorner.value - k * 2f).dp,
+                                    allowHighlight = glass.notifHighlight(),
+                                    isNotifCard = true,
+                                    alphaMul = if (k == 2) 0.62f else 0.84f,
+                                    fallbackColor = Color(0x99242E3E),
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = (k * 11).dp).padding(top = (k * 9).dp).height(62.dp),
+                                ) {}
+                            }
+                            FastAgslGlassCard(
+                                glass = couiGlass,
+                                enabled = cardGlassOn,
+                                shape = RoundedCornerShape(cardCorner),
+                                cornerRadiusDp = cardCorner,
+                                allowHighlight = glass.notifHighlight(),
+                                isNotifCard = true,
+                                fallbackColor = Color(0xB8202B3C),
+                                modifier = Modifier.fillMaxWidth().height(64.dp),
+                            ) {
+                                Row(Modifier.fillMaxSize().padding(horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                                    Box(Modifier.size(34.dp).clip(CircleShape).background(Color(0xFF24A0ED)), contentAlignment = Alignment.Center) {
+                                        PreviewGlyph(R.drawable.ic_cc_airplane, 17.dp, Color.White)
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text("Telegram", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                            Text("3 stacked · Now", color = Color.White.copy(alpha = 0.72f), fontSize = 10.5.sp)
+                                        }
+                                        Text("Tap or swipe up to expand deck", color = Color.White.copy(alpha = 0.84f), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    else -> {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            FastAgslGlassCard(
+                                glass = couiGlass,
+                                enabled = cardGlassOn,
+                                shape = RoundedCornerShape(cardCorner),
+                                cornerRadiusDp = cardCorner,
+                                allowHighlight = glass.notifHighlight(),
+                                isNotifCard = true,
+                                fallbackColor = Color(0xB8202B3C),
+                                modifier = Modifier.fillMaxWidth().height(54.dp),
+                            ) {
+                                Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF1F2430)), contentAlignment = Alignment.Center) {
+                                        PreviewGlyph(R.drawable.ic_cc_music_note, 16.dp, Color(0xFF7FD4FF))
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text("MONTAG... · M3Play", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        Text("Ravenzyss", color = Color.White.copy(alpha = 0.76f), fontSize = 10.5.sp)
+                                    }
+                                    PreviewGlyph(R.drawable.ic_cc_play, 16.dp, Color.White)
+                                }
+                            }
+                            FastAgslGlassCard(
+                                glass = couiGlass,
+                                enabled = cardGlassOn,
+                                shape = RoundedCornerShape(cardCorner),
+                                cornerRadiusDp = cardCorner,
+                                allowHighlight = glass.notifHighlight(),
+                                isNotifCard = true,
+                                fallbackColor = Color(0xB8202B3C),
+                                modifier = Modifier.fillMaxWidth().height(50.dp),
+                            ) {
+                                Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0xFF24A0ED)), contentAlignment = Alignment.Center) {
+                                        PreviewGlyph(R.drawable.ic_cc_airplane, 14.dp, Color.White)
+                                    }
+                                    Text("Telegram · 2 new messages", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

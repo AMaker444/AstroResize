@@ -1039,6 +1039,7 @@ final class NotificationGroupStackHooker {
     }
 
     private int getCollapsedGroupLayers(Object row) {
+        if (LockScreenNotificationStyleHooker.isCollapsedLockStackActive()) return 0;
         int layers = getRawGroupLayers(row);
         if (layers <= 0) return 0;
         try {

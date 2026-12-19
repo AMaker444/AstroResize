@@ -2029,7 +2029,7 @@ final class TileGrid extends ViewGroup {
         private void applyAppearance() {
             if (surface != null && surface.getParent() != this) return;
             float requested = configuredRadius(TileLayout.Span.LARGE, getWidth(), getHeight());
-            radius = requested >= 0 ? requested : Math.min(getWidth(), getHeight()) * .225f;
+            radius = requested >= 0 ? requested : Math.min(getWidth(), getHeight()) * (liquidGlass.style() == PanelSettings.LiquidGlass.STYLE_COUI_GLASS ? 0.245f : 0.225f);
             if (surface != null) {
                 radius = nativeTile.cornerRadius(surface, requested, radius, true);
                 surface.invalidate();
@@ -3328,7 +3328,10 @@ final class TileGrid extends ViewGroup {
             } else if (source instanceof Oos15TileAdapter oosTile && nativeView != null) {
                 oosTile.applyCornerRadius(nativeView, requested, corner);
             } else if (source instanceof Oos15MediaBridge && nativeView != null) {
-                Oos15MediaBridge.applyCornerRadius(nativeView, requested, corner);
+                float defaultLargeR = (current.equals(TileLayout.Span.LARGE) && liquidGlass.style() == PanelSettings.LiquidGlass.STYLE_COUI_GLASS)
+                        ? Math.min(getWidth(), bodyHeight) * 0.245f : corner;
+                Oos15MediaBridge.applyCornerRadius(nativeView, requested, defaultLargeR);
+                if (requested < 0) corner = defaultLargeR;
             } else if (source instanceof NativeWidgets.Media media && nativeView != null) {
                 corner = media.cornerRadius(nativeView, requested, corner);
             } else if (source instanceof NativeWidgets.Slider slider && nativeView != null) {
@@ -3423,6 +3426,9 @@ final class TileGrid extends ViewGroup {
             } else if (renderedSpan != null && renderedSpan.equals(TileLayout.Span.SMALL) && w > 0) {
                 float userR = configuredRadius(renderedSpan, w, h);
                 r = userR >= 0f ? userR : Math.min(w, h) * (liquidGlass.circularTiles() ? 0.5f : 0.30f);
+            } else if (renderedSpan != null && renderedSpan.equals(TileLayout.Span.LARGE) && w > 0) {
+                float userR = configuredRadius(renderedSpan, w, h);
+                r = userR >= 0f ? userR : Math.min(w, h) * (liquidGlass.style() == PanelSettings.LiquidGlass.STYLE_COUI_GLASS ? 0.245f : 0.22f);
             }
             int tint = state != null && state.tint() != 0 ? state.tint() : 0xFF0A84FF;
             boolean dark = (getResources().getConfiguration().uiMode

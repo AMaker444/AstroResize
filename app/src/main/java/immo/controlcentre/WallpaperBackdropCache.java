@@ -60,6 +60,15 @@ public final class WallpaperBackdropCache {
     private static long sLastLiveCaptureMs = 0L;
     private static volatile long sLiveScreenRevision = 0L;
 
+    // Dedicated Lock Screen Wallpaper cache (WallpaperManager.FLAG_LOCK) so Lock Screen cards & Capsule
+    // NEVER bleed unlocked apps behind Keyguard!
+    private static final Object LOCK_WP_MUTEX = new Object();
+    private static Bitmap sLockRawScaled;
+    private static Bitmap sLockBlurred;
+    private static int sLastLockWpId = Integer.MIN_VALUE;
+    private static volatile boolean sLockWpLoading = false;
+    private static volatile long sLastLockWpFailMs = 0L;
+
     private WallpaperBackdropCache() {}
 
     public static synchronized Bitmap getDummyBitmap() {
@@ -145,6 +154,143 @@ public final class WallpaperBackdropCache {
         synchronized (LIVE_LOCK) {
             return sLiveScreenBlur != null && !sLiveScreenBlur.isRecycled();
         }
+    }
+
+    public static boolean isLiveScreenBackdropFresh(long maxAgeMs) {
+        synchronized (LIVE_LOCK) {
+            return sLiveScreenBlur != null && !sLiveScreenBlur.isRecycled()
+                    && (SystemClock.uptimeMillis() - sLastLiveCaptureMs) <= maxAgeMs;
+        }
+    }
+
+    /**
+     * Captures the REAL Lock Screen wallpaper directly from OOS 15 SystemUI's
+     * OplusKeyguardStyleClock.setBlurWallpaperBitmap / setWallpaperBitmap (works on Flux, Depth & Live!).
+     */
+    public static void onLockWallpaperBitmap(Context context, Bitmap source, boolean alreadyBlurred) {
+        if (source == null || source.isRecycled() || source.getWidth() < 16 || source.getHeight() < 16) return;
+        try {
+            Bitmap owned;
+            int w = source.getWidth(), h = source.getHeight();
+            if (source.getConfig() == Bitmap.Config.HARDWARE) {
+                owned = source.copy(Bitmap.Config.ARGB_8888, false);
+            } else if (w > 320 || h > 640) {
+                float sc = Math.min(1f, 240f / Math.max(w, h));
+                owned = Bitmap.createScaledBitmap(source, Math.max(16, Math.round(w * sc)), Math.max(16, Math.round(h * sc)), true);
+            } else {
+                owned = source.copy(Bitmap.Config.ARGB_8888, false);
+            }
+            if (owned == null || owned.isRecycled()) return;
+            Bitmap blurred = alreadyBlurred ? owned : stackBlurCopy(owned, 14);
+            synchronized (LOCK_WP_MUTEX) {
+                sLockRawScaled = owned;
+                sLockBlurred = blurred != null ? blurred : owned;
+                sLastLockWpFailMs = 0L;
+            }
+            notifyReady();
+        } catch (Throwable ignored) {}
+    }
+
+    public static Bitmap getBlurredLockWallpaper(Context context, int blurPercent) {
+        if (context == null) return null;
+        try {
+            WallpaperManager wm = WallpaperManager.getInstance(context.getApplicationContext());
+            int curId = wm.getWallpaperId(WallpaperManager.FLAG_LOCK);
+            // On OOS 15, when Lock Screen shares Home wallpaper, FLAG_LOCK returns -1 -> track FLAG_SYSTEM ID!
+            if (curId == -1) curId = wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM);
+            if (curId != -1 && sLastLockWpId != Integer.MIN_VALUE && curId != sLastLockWpId) {
+                synchronized (LOCK_WP_MUTEX) {
+                    sLockRawScaled = null;
+                    sLockBlurred = null;
+                    sLastLockWpId = Integer.MIN_VALUE;
+                    sLastLockWpFailMs = 0L;
+                }
+            }
+        } catch (Throwable ignored) {}
+
+        synchronized (LOCK_WP_MUTEX) {
+            if (sLockBlurred != null && !sLockBlurred.isRecycled()) return sLockBlurred;
+            if (sLockRawScaled != null && !sLockRawScaled.isRecycled()) return sLockRawScaled;
+        }
+        long now = SystemClock.uptimeMillis();
+        if (!sLockWpLoading && (sLastLockWpFailMs == 0L || now - sLastLockWpFailMs > 4000L)) {
+            requestLockWallpaperLoad(context, quantizeRadius(Math.max(36, blurPercent)));
+        }
+        return getBlurredWallpaper(context, blurPercent);
+    }
+
+    private static void requestLockWallpaperLoad(Context context, int radius) {
+        synchronized (LOCK_WP_MUTEX) {
+            if (sLockWpLoading) return;
+            sLockWpLoading = true;
+        }
+        final Context app = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+        WORKER.execute(() -> {
+            try {
+                Bitmap raw = loadRawLockWallpaper(app);
+                if (raw == null || raw.isRecycled()) {
+                    sLastLockWpFailMs = SystemClock.uptimeMillis();
+                    return;
+                }
+                DisplayMetrics dm = app.getResources().getDisplayMetrics();
+                Bitmap scaled = centerCropToWorkBitmap(raw, Math.max(1, dm.widthPixels), Math.max(1, dm.heightPixels));
+                if (scaled != raw && !raw.isRecycled()) {
+                    try { raw.recycle(); } catch (Throwable ignored) {}
+                }
+                if (scaled == null || scaled.isRecycled()) return;
+                Bitmap blurred = radius > 0 ? stackBlurCopy(scaled, radius) : scaled;
+                int lockId = Integer.MIN_VALUE;
+                try {
+                    WallpaperManager wm2 = WallpaperManager.getInstance(app);
+                    lockId = wm2.getWallpaperId(WallpaperManager.FLAG_LOCK);
+                    if (lockId == -1) lockId = wm2.getWallpaperId(WallpaperManager.FLAG_SYSTEM);
+                } catch (Throwable ignored) {}
+                synchronized (LOCK_WP_MUTEX) {
+                    sLockRawScaled = scaled;
+                    sLockBlurred = blurred != null ? blurred : scaled;
+                    if (lockId != -1) sLastLockWpId = lockId;
+                    sLastLockWpFailMs = 0L;
+                }
+                notifyReady();
+            } catch (Throwable ignored) {
+                sLastLockWpFailMs = SystemClock.uptimeMillis();
+            } finally {
+                sLockWpLoading = false;
+            }
+        });
+    }
+
+    @SuppressLint("MissingPermission")
+    private static Bitmap loadRawLockWallpaper(Context context) {
+        try {
+            WallpaperManager wm = WallpaperManager.getInstance(context);
+            ParcelFileDescriptor pfd = wm.getWallpaperFile(WallpaperManager.FLAG_LOCK);
+            if (pfd != null) {
+                try (ParcelFileDescriptor autoClose = pfd) {
+                    BitmapFactory.Options opts = new BitmapFactory.Options();
+                    opts.inSampleSize = 2;
+                    Bitmap bmp = BitmapFactory.decodeFileDescriptor(autoClose.getFileDescriptor(), null, opts);
+                    if (bmp != null && !bmp.isRecycled() && bmp.getWidth() > 4 && bmp.getHeight() > 4) {
+                        return ensureSoftwareArgb(bmp);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        try {
+            int userId = 0;
+            try {
+                userId = (int) Class.forName("android.os.UserHandle").getDeclaredMethod("myUserId").invoke(null);
+            } catch (Throwable ignored) {}
+            File f = new File("/data/system/users/" + userId + "/wallpaper_lock");
+            if (!f.canRead()) f = new File("/data/system/users/0/wallpaper_lock");
+            if (f.exists() && f.canRead()) {
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inSampleSize = 2;
+                Bitmap bmp = BitmapFactory.decodeFile(f.getAbsolutePath(), opts);
+                if (bmp != null && !bmp.isRecycled()) return ensureSoftwareArgb(bmp);
+            }
+        } catch (Throwable ignored) {}
+        return loadRawWallpaper(context);
     }
 
     public static long revision() {

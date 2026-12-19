@@ -109,7 +109,7 @@ import kotlin.math.roundToInt
 private val settingsWrites = Dispatchers.IO.limitedParallelism(1)
 
 open class CustomizerActivity : ComponentActivity() {
-    private enum class Page { HOME, GRID, GRID_APPEARANCE, LIQUID_GLASS, LIQUID_GLASS_TUNING, NOTIFICATIONS, LAUNCHER, DISPLAY_THEME, APP_SETTINGS, DEVICE_DETAILS, SOFTWARE_UPDATE }
+    private enum class Page { HOME, GRID, GRID_APPEARANCE, LIQUID_GLASS, LIQUID_GLASS_TUNING, NOTIFICATIONS, LOCK_SCREEN, LAUNCHER, DISPLAY_THEME, APP_SETTINGS, DEVICE_DETAILS, SOFTWARE_UPDATE }
     private enum class Export(val title: Int, val incomplete: Int, val failed: Int) {
         REPORT(R.string.report_export, R.string.report_logs_unavailable, R.string.report_failed),
         APKS(R.string.apks_export, R.string.apks_incomplete, R.string.apks_failed),
@@ -223,6 +223,28 @@ open class CustomizerActivity : ComponentActivity() {
 
     private fun openWidgetLink(intent: Intent?) {
         if (intent?.action == "astro.resize.action.EDIT_WIDGETS") openWidgetEditor()
+    }
+
+    private fun openWallpapersClockEditor() {
+        val candidates = listOf(
+            "com.oplus.wallpapers" to "com.oplus.wallpapers.home.HomeActivity",
+            "com.oplus.wallpapers" to "com.oplus.wallpapers.personal.PersonalActivity",
+            "com.oplus.wallpapers" to "com.oplus.wallpapers.inspiration.InspirationTemplatesActivity",
+        )
+        var opened = false
+        for ((pkg, cls) in candidates) {
+            opened = runCatching {
+                startActivity(Intent().setClassName(pkg, cls))
+                true
+            }.getOrDefault(false)
+            if (opened) break
+        }
+        if (!opened) {
+            runCatching { startActivity(Intent("com.oplus.wallpapers.SET_STATIC_WALLPAPER")) }
+                .onFailure {
+                    runCatching { startActivity(Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS)) }
+                }
+        }
     }
 
     private fun openWidgetEditor() = startActivity(Intent(this, WidgetActivity::class.java))
@@ -454,6 +476,7 @@ open class CustomizerActivity : ComponentActivity() {
             Page.LIQUID_GLASS -> R.string.glass_page_title
             Page.LIQUID_GLASS_TUNING -> R.string.liquid_glass_settings_entry
             Page.NOTIFICATIONS -> R.string.notifications_module_title
+            Page.LOCK_SCREEN -> R.string.lock_screen_module_title
             Page.LAUNCHER -> R.string.launcher_title
             Page.DISPLAY_THEME -> R.string.setting_display_theme
             Page.APP_SETTINGS -> R.string.customizer_settings
@@ -647,6 +670,21 @@ open class CustomizerActivity : ComponentActivity() {
                             notifStackState = next
                             commitNotifStack(next)
                         },
+                    )
+                }
+                Page.LOCK_SCREEN -> {
+                    LockScreenCustomizationContent(
+                        colors = colors,
+                        glass = glassState,
+                        bgBlur = bgBlurState,
+                        notifStack = notifStackState,
+                        widgetCount = WidgetSettings.instances(this@CustomizerActivity).count { it.active },
+                        onNotifStackImmediate = { next ->
+                            notifStackState = next
+                            commitNotifStack(next)
+                        },
+                        onOpenWallpapersClockEditor = { openWallpapersClockEditor() },
+                        onOpenLockWidgets = ::openWidgetEditor,
                     )
                 }
                 Page.LAUNCHER -> {
@@ -1048,20 +1086,15 @@ open class CustomizerActivity : ComponentActivity() {
                 title = "Ashjad (AMaker444)",
                 summary = stringResource(R.string.about_author_role),
                 leading = {
-                    Box(
-                        Modifier
-                            .size(34.dp)
-                            .clip(SquircleShape(10.dp))
-                            .background(colors.accent.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Image(
-                            painter = painterResource(R.drawable.ic_astroresize_foreground),
-                            contentDescription = null,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(28.dp),
-                        )
-                    }
+                    Image(
+                        painter = painterResource(R.drawable.ic_author_avatar),
+                        contentDescription = "Ashjad (AMaker444)",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .border(1.dp, colors.primary.copy(alpha = 0.18f), CircleShape),
+                    )
                 },
                 onClick = { openDashboardLink("https://github.com/AMaker444") },
             )
@@ -1780,44 +1813,18 @@ open class CustomizerActivity : ComponentActivity() {
                 onClick = { openPage(Page.LAUNCHER) },
             ),
             ModuleEntry(
-                title = stringResource(R.string.lock_clock_editor_title),
-                subtitle = stringResource(R.string.lock_clock_editor_summary),
-                badge = null,
-                iconRes = R.drawable.ic_cc_sun,
-                tint = Color(0xFFFF5E7E),
-                settingsIcon = null,
-                keywords = "lock screen clock resize drag handle wallpapers style",
-                onClick = {
-                    val candidates = listOf(
-                        "com.oplus.wallpapers" to "com.oplus.wallpapers.home.HomeActivity",
-                        "com.oplus.wallpapers" to "com.oplus.wallpapers.personal.PersonalActivity",
-                        "com.oplus.wallpapers" to "com.oplus.wallpapers.inspiration.InspirationTemplatesActivity",
-                    )
-                    var opened = false
-                    for ((pkg, cls) in candidates) {
-                        opened = runCatching {
-                            startActivity(Intent().setClassName(pkg, cls))
-                            true
-                        }.getOrDefault(false)
-                        if (opened) break
-                    }
-                    if (!opened) {
-                        runCatching { startActivity(Intent("com.oplus.wallpapers.SET_STATIC_WALLPAPER")) }
-                            .onFailure {
-                                runCatching { startActivity(Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS)) }
-                            }
-                    }
+                title = stringResource(R.string.lock_screen_module_title),
+                subtitle = stringResource(R.string.lock_screen_module_summary),
+                badge = when (stackCfg.lockScreenStyle()) {
+                    PanelSettings.NotifStack.LOCK_STYLE_STACK -> stringResource(R.string.lock_notif_style_stack)
+                    PanelSettings.NotifStack.LOCK_STYLE_CAPSULE -> stringResource(R.string.lock_notif_style_capsule)
+                    else -> if (stackCfg.clockContourGlow()) stringResource(R.string.lock_clock_glow_badge) else if (widgetCount > 0) widgetCount.toString() else null
                 },
-            ),
-            ModuleEntry(
-                title = stringResource(R.string.lock_screen_widgets),
-                subtitle = widgetsDesc,
-                badge = if (widgetCount > 0) widgetCount.toString() else null,
                 iconRes = R.drawable.ic_module_widgets,
                 tint = colors.scheme.purple,
                 settingsIcon = SettingsIcon.WIDGETS,
-                keywords = "lock screen widgets lockery photo collage calendar shortcut",
-                onClick = ::openWidgetEditor,
+                keywords = "lock screen clock resize contour glow notifications stack capsule widgets lockery wallpapers style",
+                onClick = { openPage(Page.LOCK_SCREEN) },
             ),
         )
 
